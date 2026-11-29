@@ -22,6 +22,8 @@ export interface PlanStyle {
   medium?: string;
   /** Prepended: medium/composition, e.g. "flat vector illustration, wide shot". */
   prefix?: string;
+  /** Consistent character bible injected into every scene when a character reference is set. */
+  character?: string;
   /** Appended: palette and line clauses. */
   suffix?: string;
   /** Defaults to "no text, no watermark". */

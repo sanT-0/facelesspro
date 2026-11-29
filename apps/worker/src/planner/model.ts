@@ -190,8 +190,12 @@ export function buildPlannerPrompt(
   const maxSeconds = request.maxSeconds ?? DEFAULT_SCENE_MAX_SECONDS;
 
   const prefix = request.style?.prefix?.trim() ?? 'flat vector illustration, wide shot';
+  const character = request.style?.character?.trim();
   const suffix = request.style?.suffix?.trim() ?? 'muted earth palette, soft light';
   const negative = request.style?.negative?.trim() ?? 'no text, no watermark';
+  const characterRule = character
+    ? `\n   MAIN CHARACTER (MUST appear consistently in every scene): "${character}". Keep this exact character's face, hair, clothing, and style in every scene's imagePrompt.`
+    : '';
 
   return `You plan scenes for a faceless narrated video. The narration is Tamil, English, or a mix of both.
 
@@ -206,7 +210,7 @@ RULES (checked automatically; a violation is rejected)
 5. "imagePrompt" describes what the camera sees: subject, action, setting, shot. Write it in
    English even when the narration is Tamil — image models are trained on English — with no
    lettering or captions in the picture. The art style is added for you:
-   prefix "${prefix}", suffix "${suffix}", negative "${negative}".
+   prefix "${prefix}", suffix "${suffix}", negative "${negative}".${characterRule}
 6. "motion" is one of: kenburns-in, kenburns-out, pan-left, pan-right, none. Vary it.
 7. "emphasis" is 0–${MAX_EMPHASIS_WORDS} words copied verbatim from that scene's text.
 

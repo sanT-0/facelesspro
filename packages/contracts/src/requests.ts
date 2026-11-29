@@ -109,19 +109,42 @@ export type RenderRequest = z.output<typeof renderRequestSchema>;
  * `ducking`, lowers it under speech with a sidechain compressor keyed on the
  * narration.
  */
+const uploadKeySchema = z
+  .string()
+  .regex(
+    /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    'key must be an upload key from POST /v1/files',
+  );
+
 export const musicSchema = z.strictObject({
-  key: z
-    .string()
-    .regex(
-      /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-      'music.key must be an upload key from POST /v1/files',
-    ),
+  key: uploadKeySchema,
   /** Bed level relative to the narration master, dB. */
   gainDb: z.number().min(-30).max(0).default(-18),
   /** Lower the bed while narration is present. */
   ducking: z.boolean().default(true),
 });
 export type Music = z.output<typeof musicSchema>;
+
+/**
+ * Character reference image and/or description locked across every scene in a
+ * video. `imageKey` must be an uploaded image from `POST /v1/files`; when
+ * provided, the worker extracts a detailed visual character bible via the
+ * configured Vision adapter (or falls back to `description`) and injects it
+ * into every scene prompt.
+ */
+export const characterReferenceSchema = z
+  .strictObject({
+    imageKey: uploadKeySchema.optional(),
+    description: z.string().trim().min(1).max(400).optional(),
+  })
+  .refine(
+    (value) => value.imageKey !== undefined || value.description !== undefined,
+    {
+      message: 'provide imageKey or description for characterReference',
+      path: ['imageKey'],
+    },
+  );
+export type CharacterReference = z.output<typeof characterReferenceSchema>;
 
 /** Negative ids are built-in templates (parity); 0 is never a valid id. */
 function extensionOf(url: string): string | null {
@@ -170,6 +193,8 @@ const v3Base = {
   render: renderOptionsSchema.optional(),
   /** Optional music bed mixed under the narration (docs/01 §7). */
   music: musicSchema.optional(),
+  /** Optional character reference image/description locked across all scenes. */
+  characterReference: characterReferenceSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
   /**
    * Optional pre-parsed production script sections. When present, `script`
@@ -253,6 +278,8 @@ export const createAiVideoRequestSchema = z.strictObject({
   render: renderOptionsSchema.optional(),
   /** Optional music bed mixed under the narration (docs/01 §7). */
   music: musicSchema.optional(),
+  /** Optional character reference image/description locked across all scenes. */
+  characterReference: characterReferenceSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
 });
 export type CreateAiVideoRequest = z.input<typeof createAiVideoRequestSchema>;
@@ -607,6 +634,31 @@ export const createArtStyleRequestSchema = artStyleMetaSchema.extend({
   file: z.instanceof(File).optional(),
 });
 export type CreateArtStyleRequest = z.input<typeof createArtStyleRequestSchema>;
+
+// --- §3.9 Story / Script generation -----------------------------------------
+
+export const SCRIPT_LANGUAGES = ['tamil', 'english', 'tanglish'] as const;
+export const scriptLanguageSchema = z.enum(SCRIPT_LANGUAGES);
+export type ScriptLanguage = z.infer<typeof scriptLanguageSchema>;
+
+export const SCRIPT_TONES = ['storytelling', 'educational', 'cinematic', 'motivational', 'thriller'] as const;
+export const scriptToneSchema = z.enum(SCRIPT_TONES);
+export type ScriptTone = z.infer<typeof scriptToneSchema>;
+
+/** `POST /v1/scripts/generate` — turn a topic or story idea into a video script. */
+export const generateScriptRequestSchema = z.strictObject({
+  topic: z.string().trim().min(3).max(1_000),
+  language: scriptLanguageSchema.default('tanglish'),
+  tone: scriptToneSchema.default('storytelling'),
+  /** Target video duration in seconds (30s shorts to 5min YouTube videos). */
+  targetSeconds: z.int().min(30).max(300).default(90),
+  /** Optional character description or name to feature in the story. */
+  characterHint: z.string().trim().min(1).max(300).optional(),
+  /** Whether to format with `**Visual:**` and `**Voiceover:**` production sections. */
+  includeVisuals: z.boolean().default(true),
+});
+export type GenerateScriptRequest = z.input<typeof generateScriptRequestSchema>;
+export type GenerateScriptRequestParsed = z.output<typeof generateScriptRequestSchema>;
 
 // --- internal render spec ---------------------------------------------------
 

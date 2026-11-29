@@ -16,6 +16,7 @@ import {
   createQuizVideoRequestSchema,
   createRobloxVideoRequestSchema,
   fakeTextScreenshotRequestSchema,
+  generateScriptRequestSchema,
   MAX_REDRAW_PROMPT_CHARS,
   redrawSceneRequestSchema,
   renderOptionsSchema,
@@ -544,5 +545,67 @@ describe('background music bed', () => {
         }),
       ).toContain(path);
     }
+  });
+});
+
+describe('characterReference', () => {
+  const REF_KEY = 'uploads/12345678-1234-4234-8234-1234567890ab';
+
+  it('accepts imageKey, description, or both on V3 and V2', () => {
+    expect(
+      createAiVideoV3RequestSchema.parse({
+        artStyleId: ART_STYLE,
+        script: 'vanakkam',
+        characterReference: { imageKey: REF_KEY },
+      }).characterReference,
+    ).toEqual({ imageKey: REF_KEY });
+
+    expect(
+      createAiVideoV3RequestSchema.parse({
+        artStyleId: ART_STYLE,
+        script: 'vanakkam',
+        characterReference: { imageKey: REF_KEY, description: 'young Tamil coder in red hoodie' },
+      }).characterReference,
+    ).toEqual({ imageKey: REF_KEY, description: 'young Tamil coder in red hoodie' });
+
+    expect(
+      createAiVideoRequestSchema.parse({
+        script: 'vanakkam',
+        characterReference: { description: 'detective in trench coat' },
+      }).characterReference,
+    ).toEqual({ description: 'detective in trench coat' });
+  });
+
+  it('rejects empty characterReference, traversal keys and unknown fields', () => {
+    expect(
+      pathsOf(createAiVideoV3RequestSchema, {
+        artStyleId: ART_STYLE,
+        script: 'x',
+        characterReference: {},
+      }),
+    ).toContain('characterReference.imageKey');
+
+    expect(
+      pathsOf(createAiVideoV3RequestSchema, {
+        artStyleId: ART_STYLE,
+        script: 'x',
+        characterReference: { imageKey: 'uploads/../../etc/passwd' },
+      }),
+    ).toContain('characterReference.imageKey');
+  });
+});
+
+describe('generateScriptRequestSchema', () => {
+  it('fills defaults and rejects short topic or unknown keys', () => {
+    const parsed = generateScriptRequestSchema.parse({ topic: 'A Tamil chai shop mystery' });
+    expect(parsed).toEqual({
+      topic: 'A Tamil chai shop mystery',
+      language: 'tanglish',
+      tone: 'storytelling',
+      targetSeconds: 90,
+      includeVisuals: true,
+    });
+    expect(generateScriptRequestSchema.safeParse({ topic: 'hi' }).success).toBe(false);
+    expect(generateScriptRequestSchema.safeParse({ topic: 'valid topic', extra: 1 }).success).toBe(false);
   });
 });

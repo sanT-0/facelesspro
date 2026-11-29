@@ -754,4 +754,38 @@ describe('Roblox create-scenes', () => {
     ).rejects.toMatchObject({ code: 'internal' });
     expect(transactionCalls).toHaveLength(0);
   });
+
+  it('extracts and locks characterReference across all scenes in V3', async () => {
+    const REF_KEY = 'uploads/12345678-1234-4234-8234-1234567890ab';
+    const { context } = harness(
+      video({
+        artStyleId: style.id,
+        script: SCRIPT,
+        characterReference: { imageKey: REF_KEY, description: 'wearing glasses' },
+      }),
+    );
+    const readStorageFile = vi.fn(async () => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+    const describeCharacterImage = vi.fn(async () => 'Tamil boy in red jacket');
+    const capturedRequests: Array<{ style?: { character?: string; negative?: string } }> = [];
+    const customPlanner = {
+      plan: vi.fn(async (req: { style?: { character?: string; negative?: string } }) => {
+        capturedRequests.push(req);
+        return plan;
+      }),
+    };
+    const persistPlan = vi.fn(async () => {});
+
+    await createCreateScenesWork({
+      planner: customPlanner,
+      findStyle: vi.fn(async () => style),
+      persistPlan,
+      readStorageFile,
+      describeCharacterImage,
+    })(context);
+
+    expect(readStorageFile).toHaveBeenCalledWith(REF_KEY);
+    expect(describeCharacterImage).toHaveBeenCalledTimes(1);
+    expect(capturedRequests[0]?.style?.character).toBe('Tamil boy in red jacket, wearing glasses');
+    expect(capturedRequests[0]?.style?.negative).toContain('different character');
+  });
 });

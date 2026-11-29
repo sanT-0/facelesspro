@@ -24,7 +24,9 @@ import {
 } from '@facelesspro/contracts';
 import type {
   ArtStyleRow,
+  CharacterReference,
   ImageStyle,
+  PlannerAdapter,
   SceneMotion,
   ScenePlan,
   Size,
@@ -41,7 +43,12 @@ import type {
   StepHandler,
 } from '@facelesspro/queue';
 import { eq } from 'drizzle-orm';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+
+import {
+  createCharacterDescriberFromEnv,
+  type DescribeCharacterImage,
+} from '../image/character-vision';
 
 import { buildFixedPlan, buildSectionPlan, imagePromptFor, MOTION_CYCLE } from '../planner/heuristic';
 import type { FixedSceneSpan, VisualSection } from '../planner/heuristic';
@@ -106,8 +113,10 @@ export interface CreateScenesWorkDeps {
   readonly asr?: AsrPort;
   /** Injected in tests; defaults to the guarded HTTPS downloader. */
   readonly downloader?: typeof downloadVoiceover;
-  /** Read a file from storage by key. Only needed for caption videos. */
+  /** Read a file from storage by key. Used for caption videos and character reference images. */
   readonly readStorageFile?: (key: string) => Promise<Uint8Array>;
+  /** Extract a character description from an uploaded reference image. */
+  readonly describeCharacterImage?: DescribeCharacterImage;
   readonly findStyle?: FindStyle;
   readonly persistPlan?: PersistScenePlan;
   readonly persistVoiceover?: PersistVoiceover;
@@ -122,16 +131,60 @@ export interface CreateScenesHandlerDeps extends StepDeps, CreateScenesWorkDeps 
 export const DEFAULT_SCENES_UNIT_COST = 1;
 export function planStyleFromProfile(profile: StyleProfile): PlanStyle {
   const negative = withRequiredNegatives(profile.negative);
+  const character =
+    profile.characters.length > 0
+      ? profile.characters.map((c) => `${c.id}: ${c.description}`).join('; ')
+      : undefined;
 
   return {
     medium: profile.medium,
     prefix: profile.promptPrefix,
+    ...(character ? { character } : {}),
     suffix: [
       `palette ${profile.palette.hex.join(' ')}`,
       `line colour ${profile.line.color}`,
       profile.background,
       profile.composition,
     ].join(', '),
+    negative,
+  };
+}
+
+async function resolveCharacterStyle(
+  baseStyle: PlanStyle,
+  characterRef: CharacterReference | undefined,
+  readStorage: (key: string) => Promise<Uint8Array>,
+  describeImage: DescribeCharacterImage,
+): Promise<PlanStyle> {
+  if (!characterRef) return baseStyle;
+
+  let extracted: string | null = null;
+  if (characterRef.imageKey) {
+    try {
+      const bytes = await readStorage(characterRef.imageKey);
+      extracted = await describeImage(bytes);
+    } catch {
+      // Fall back to user description or generic anchor rather than failing the video.
+      extracted = null;
+    }
+  }
+
+  const parts = [extracted, characterRef.description?.trim()].filter(
+    (part): part is string => typeof part === 'string' && part.length > 0,
+  );
+  const character =
+    parts.length > 0 ? parts.join(', ') : 'consistent main character from reference';
+
+  const negative = [
+    baseStyle.negative,
+    'different character, changing outfit, inconsistent face',
+  ]
+    .filter((part): part is string => typeof part === 'string' && part.length > 0)
+    .join(', ');
+
+  return {
+    ...baseStyle,
+    character,
     negative,
   };
 }
@@ -214,7 +267,11 @@ export function createCreateScenesWork(deps: CreateScenesWorkDeps): StepBody {
   const persistUpload = deps.persistVoiceover ?? persistVoiceoverPlan;
   const store = deps.storeVoiceover ?? storeVoiceover;
   const download = deps.downloader ?? downloadVoiceover;
-  const readStorageFile = deps.readStorageFile ?? (async () => { throw new Error('readStorageFile not implemented'); });
+  const readStorageFile =
+    deps.readStorageFile ??
+    (async (key: string) => new Uint8Array(await readFile(resolveStorageKey(dataDir(), key))));
+  const describeCharacterImage =
+    deps.describeCharacterImage ?? createCharacterDescriberFromEnv();
   const unitCost = deps.unitCost ?? DEFAULT_SCENES_UNIT_COST;
 
   return async (ctx) => {
@@ -243,13 +300,20 @@ export function createCreateScenesWork(deps: CreateScenesWorkDeps): StepBody {
         });
       }
 
+      const style = await resolveCharacterStyle(
+        planStyleFromProfile(parsedProfile.data),
+        request.data.characterReference,
+        readStorageFile,
+        describeCharacterImage,
+      );
+
       normalized = {
         ...(request.data.script === undefined ? {} : { script: request.data.script }),
         ...(request.data.voiceoverUrl === undefined
           ? {}
           : { voiceoverUrl: request.data.voiceoverUrl }),
         size: request.data.size,
-        style: planStyleFromProfile(parsedProfile.data),
+        style,
         strongSwipe: false,
         ...(request.data.visualSections === undefined
           ? {}
@@ -264,10 +328,16 @@ export function createCreateScenesWork(deps: CreateScenesWorkDeps): StepBody {
       }
 
       const profile = v2StyleProfile(request.data.imageStyle, request.data.size);
+      const style = await resolveCharacterStyle(
+        planStyleFromProfile(profile),
+        request.data.characterReference,
+        readStorageFile,
+        describeCharacterImage,
+      );
       normalized = {
         script: request.data.script,
         size: request.data.size,
-        style: planStyleFromProfile(profile),
+        style,
         strongSwipe: request.data.transition === 'strong-swipe',
       };
     } else if (row.data.kind === 'quiz' && row.data.request.kind === 'quiz') {
@@ -352,7 +422,7 @@ export function createCreateScenesWork(deps: CreateScenesWorkDeps): StepBody {
       const plan = {
         scenes: plannedScenes,
         adapter: 'heuristic' as const,
-        degradedFrom: [] as ('cloudflare' | 'heuristic' | 'groq' | 'ollama')[],
+        degradedFrom: [] as PlannerAdapter[],
         totalMs: plannedScenes.at(-1)?.endMs ?? 0,
       };
       const reconstructed = normalizeScript(plan.scenes.map((planned) => planned.text).join(' '));

@@ -15,6 +15,7 @@ import type { PlanFn } from '../ports/planner';
 
 import { createCloudflarePlanner, cloudflareOptionsFromEnv } from './cloudflare';
 import { createPlannerChain } from './chain';
+import { createGeminiPlanner, geminiPlannerOptionsFromEnv } from './gemini';
 import { createGroqPlanner, groqOptionsFromEnv } from './groq';
 import { createHeuristicPlanner } from './heuristic';
 import { createOllamaDescriber, ollamaDescribeOptionsFromEnv } from './describe';
@@ -34,6 +35,7 @@ type Env = Record<string, string | undefined>;
 const CREATORS: Record<PlannerAdapter, (env: Env, fetchImpl?: typeof fetch) => ReturnType<typeof createHeuristicPlanner>> = {
   cloudflare: (env, fetchImpl) => createCloudflarePlanner({ ...cloudflareOptionsFromEnv(env), fetchImpl }),
   groq: (env, fetchImpl) => createGroqPlanner({ ...groqOptionsFromEnv(env), fetchImpl }),
+  gemini: (env, fetchImpl) => createGeminiPlanner({ ...geminiPlannerOptionsFromEnv(env), fetchImpl }),
   ollama: (env, fetchImpl) => createOllamaPlanner({ ...ollamaOptionsFromEnv(env), fetchImpl }),
   heuristic: () => createHeuristicPlanner(),
 };

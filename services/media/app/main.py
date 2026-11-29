@@ -71,14 +71,17 @@ def _master_summary(master: MasterGain | None) -> dict[str, object] | None:
 def _engine_name(engine: TTSEngine) -> str:
     """Unwrap the cache decorator: `/health` reports the engine that speaks."""
     inner = getattr(engine, "inner", None)
-    return type(inner).__name__ if inner is not None else type(engine).__name__
+    target = inner if inner is not None else engine
+    active = getattr(target, "active_engine", None)
+    return type(active if active is not None else target).__name__
 
 
 def _engine_licensed(engine: TTSEngine) -> bool:
     """True when the speaking engine is cleared for a public deployment."""
     inner = getattr(engine, "inner", None)
     target = inner if inner is not None else engine
-    return bool(getattr(target, "licensed", False))
+    active = getattr(target, "active_engine", None)
+    return bool(getattr(active if active is not None else target, "licensed", False))
 
 
 def create_app(

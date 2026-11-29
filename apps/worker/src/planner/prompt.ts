@@ -20,12 +20,15 @@ export const DEFAULT_NEGATIVE = 'no text, no watermark';
 /** Compose a prompt, trimming the description (never the style) to fit the contract. */
 export function composeImagePrompt(description: string, style: PlanStyle = {}): string {
   const prefix = style.prefix?.trim() ?? '';
+  const character = style.character?.trim() ?? '';
   const suffix = style.suffix?.trim() ?? '';
   const negative = style.negative?.trim() ?? DEFAULT_NEGATIVE;
 
   let words = description.split(/\s+/u).filter((word) => word.length > 0);
   const build = (): string =>
-    [prefix, words.join(' '), suffix, negative].filter((part) => part.length > 0).join(', ');
+    [prefix, character, words.join(' '), suffix, negative]
+      .filter((part) => part.length > 0)
+      .join(', ');
 
   let prompt = build();
   while (prompt.length > MAX_IMAGE_PROMPT_CHARS && words.length > 1) {

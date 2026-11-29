@@ -1,17 +1,26 @@
 /**
  * Production script → narration + per-section visual direction.
  *
- * A user pasting a "video prompt" (headings, `**Visual:**` directions,
- * `**Voiceover:**` blocks, an end-screen CTA) is not handing us a narration
- * script: reading the stage directions aloud is the bug this module fixes.
+ * A user pasting a "video prompt" (headings, `Visual:` directions, `Voiceover:`
+ * blocks, an end-screen CTA) is not handing us a narration script: reading the
+ * stage directions aloud is the bug this module fixes.
+ *
+ * Two shapes are recognised, and both are parsed by scanning markers rather than
+ * by splitting lines, because a prompt pasted from a chat window often arrives
+ * as one long line with no newlines at all:
+ *
+ * 1. Markdown sections — `### [0:00–0:30] THE HOOK` … `Visual:` … `Voiceover:`.
+ * 2. Scene blocks — `SCENE 2 (0:15–0:40) – DAILY DUTY Visual: … Voiceover: …`
+ *    on one line, or with line breaks.
  *
  * The split is deliberately conservative. It only recognises the shape when the
  * text actually contains a `Visual:` marker **and** a `Voiceover:`/`Narration:`
  * marker, so an ordinary script — even one containing the word "visual" — is
  * returned untouched (`null`). Everything after `Voiceover:` up to the next
- * section is narration, with markdown, emoji, end-screen lines and CTA strips
- * removed. The sections keep their `[start–end]` ranges for callers that want
- * them; scene timings still come from the real speech, never from these labels.
+ * section boundary is narration, with markdown, emoji, end-screen lines and CTA
+ * strips removed. The sections keep their labelled `start–end` ranges for
+ * callers that want them; scene timings still come from the real speech, never
+ * from these labels.
  *
  * Pure: no I/O, no clock, no network.
  */
@@ -38,15 +47,46 @@ export interface ProductionScript {
 
 /** `[0:00–0:30]`, `0:00-0:30`, with or without brackets. */
 const TIME_RANGE = /^\s*\[?\s*(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})\s*\]?\s*(.*)$/u;
-const HEADING = /^\s{0,3}(#{1,6})\s*(.+?)\s*$/u;
-const VISUAL_MARKER = /\bVisual\s*:/iu;
-const VOICE_MARKER = /\b(?:Voiceover|Narration)\s*:/iu;
+/** `(0:15–0:40)` inside a `SCENE n` heading. */
+const PAREN_RANGE = /\(\s*(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})\s*\)/u;
+const MD_HEADING_LINE = /^[ \t]{0,3}#{1,6}[ \t]*(.*)$/u;
+const SCENE_LINE = /^(SCENE\s+\d+.*)$/iu;
 
-interface RawSection {
-  heading: string;
-  startMs: number | null;
-  endMs: number | null;
-  lines: string[];
+const VISUAL_MARKER = /\bVisual\s*:/giu;
+const VOICE_MARKER = /\b(?:Voiceover|Narration)\s*:/giu;
+/** Stage directions that end the spoken part even when they sit mid-line. */
+const STOP_MARKER =
+  /\[?\s*\b(?:FINAL|END)\s+SCREEN\b\s*\]?|\b(?:IMPORTANT\s+)?INSTRUCTIONS\s*:|\bBACKGROUND\s+MUSIC\s*:|\bSFX\s*:/giu;
+/** A new `SCENE n` block starts the next section, with or without a newline. */
+const SCENE_MARKER = /\bSCENE\s+\d+\b/giu;
+/** A markdown heading at the start of a line starts the next section. */
+const LINE_HEADING = /^[ \t]{0,3}#{1,6}[ \t]*/gmu;
+
+interface Marker {
+  readonly index: number;
+  /** Index just past the marker text (`Visual:` → start of the direction). */
+  readonly end: number;
+}
+
+interface Heading {
+  readonly heading: string;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
+}
+
+const NO_HEADING: Heading = { heading: '', startMs: null, endMs: null };
+
+/** Every match of a global regex, with `lastIndex` reset so calls never leak. */
+function markers(pattern: RegExp, text: string): Marker[] {
+  const found: Marker[] = [];
+  pattern.lastIndex = 0;
+  let match = pattern.exec(text);
+  while (match !== null) {
+    found.push({ index: match.index, end: match.index + match[0].length });
+    if (match[0].length === 0) pattern.lastIndex += 1;
+    match = pattern.exec(text);
+  }
+  return found;
 }
 
 /**
@@ -58,88 +98,164 @@ export function parseProductionScript(text: string): ProductionScript | null {
 
   const normalized = text.replace(/\r\n?/gu, '\n');
   const plain = normalized.replace(/\*\*/gu, '');
-  if (!VISUAL_MARKER.test(plain) || !VOICE_MARKER.test(plain)) return null;
 
-  const lines = normalized.split('\n');
-  const sections: RawSection[] = [];
-  let title = '';
-  let current: RawSection | null = null;
+  const visuals = markers(VISUAL_MARKER, plain);
+  const voices = markers(VOICE_MARKER, plain);
+  if (visuals.length === 0 || voices.length === 0) return null;
 
-  const start = (heading: string, startMs: number | null, endMs: number | null): void => {
-    current = { heading, startMs, endMs, lines: [] };
-    sections.push(current);
+  // Anything that can start the next section, or end the spoken part.
+  const boundaries = [
+    ...visuals.map((marker) => marker.index),
+    ...voices.map((marker) => marker.index),
+    ...markers(STOP_MARKER, plain).map((marker) => marker.index),
+    ...markers(SCENE_MARKER, plain).map((marker) => marker.index),
+    ...markers(LINE_HEADING, plain).map((marker) => marker.index),
+  ].sort((a, b) => a - b);
+
+  const nextBoundaryAfter = (from: number): number => {
+    for (const boundary of boundaries) if (boundary > from) return boundary;
+    return plain.length;
   };
 
-  // Start with a default section in case the first content is not a heading.
-  start('', null, null);
+  const sections: ProductionSection[] = [];
+  let searchFrom = 0;
 
-  for (const line of lines) {
-    const heading = HEADING.exec(line);
-    const bareTime = heading === null ? TIME_RANGE.exec(line) : null;
-
-    if (heading !== null) {
-      const hashes = heading[1] ?? '';
-      const content = (heading[2] ?? '').trim();
-      const range = TIME_RANGE.exec(content);
-      if (range !== null) {
-        start((range[5] ?? '').trim(), toMs(range[1], range[2]), toMs(range[3], range[4]));
-      } else if (
-        hashes.length === 1 &&
-        sections.length === 1 &&
-        current !== null &&
-        (current as RawSection).heading === '' &&
-        title.length === 0
-      ) {
-        // A single leading `#` is the video title; `##`/`###` headings are
-        // sections even when they come first, so a no-title script still parses.
-        title = content;
-      } else {
-        start(content, null, null);
-      }
-      continue;
+  // An opening beat is often written as a bare quoted line before the first
+  // labelled block (`"…hook…" SCENE 2 … Visual: … Voiceover: …`). Keep it.
+  const firstBoundary = boundaries[0] ?? plain.length;
+  const opening = plain.slice(0, firstBoundary);
+  if (isQuotedSpeech(opening)) {
+    const narration = cleanNarration(opening);
+    if (narration.length > 0) {
+      sections.push({ heading: '', visual: '', narration, startMs: null, endMs: null });
+      searchFrom = firstBoundary;
     }
+  }
 
-    if (bareTime !== null) {
-      start(
-        (bareTime[5] ?? '').trim(),
-        toMs(bareTime[1], bareTime[2]),
-        toMs(bareTime[3], bareTime[4]),
+  for (const voice of voices) {
+    if (voice.index < searchFrom) continue;
+
+    const narrationEnd = nextBoundaryAfter(voice.end);
+    const narration = cleanNarration(plain.slice(voice.end, narrationEnd));
+    if (narration.length > 0) {
+      const visual = visuals.findLast(
+        (marker) => marker.index < voice.index && marker.index >= searchFrom,
       );
-      continue;
+      const headingEnd = visual === undefined ? voice.index : visual.index;
+      const parsedHeading = extractHeading(plain.slice(searchFrom, headingEnd));
+      const direction =
+        visual === undefined ? '' : cleanInline(plain.slice(visual.end, voice.index));
+      sections.push({
+        heading: parsedHeading.heading,
+        visual: direction,
+        narration,
+        startMs: parsedHeading.startMs,
+        endMs: parsedHeading.endMs,
+      });
     }
-
-    current!.lines.push(line);
+    searchFrom = narrationEnd;
   }
 
-  const parsed: ProductionSection[] = [];
-  for (const section of sections) {
-    const body = section.lines.join('\n').replace(/\*\*/gu, '');
-    const voice = VOICE_MARKER.exec(body);
-    if (voice === null) continue;
+  if (sections.length === 0) return null;
 
-    const visualMatch = body.match(
-      /\bVisual\s*:\s*([\s\S]*?)(?=\n\s*(?:Voiceover|Narration)\s*:|$)/iu,
-    );
-    const narration = cleanNarration(body.slice((voice.index ?? 0) + voice[0].length));
-    if (narration.length === 0) continue;
-
-    const visual = cleanInline(visualMatch?.[1] ?? '') || section.heading || 'a scene from the narration';
-    parsed.push({
-      heading: section.heading,
-      visual,
-      narration,
-      startMs: section.startMs,
-      endMs: section.endMs,
-    });
-  }
-
-  if (parsed.length === 0) return null;
+  const filled = withInheritedVisuals(sections);
 
   return {
-    title,
-    sections: parsed,
-    narration: parsed.map((section) => section.narration).join('\n\n'),
+    title: extractTitle(plain),
+    sections: filled,
+    narration: filled.map((section) => section.narration).join('\n\n'),
   };
+}
+
+/**
+ * A section without its own direction borrows the nearest one, so a quoted
+ * opening beat still gets a concrete image instead of a generic prompt.
+ */
+function withInheritedVisuals(sections: ProductionSection[]): ProductionSection[] {
+  const resolved = sections.map((section) => ({ ...section }));
+  resolved.forEach((section, index) => {
+    if (section.visual.length > 0) return;
+    const next = resolved.slice(index + 1).find((candidate) => candidate.visual.length > 0);
+    const previous = resolved
+      .slice(0, index)
+      .reverse()
+      .find((candidate) => candidate.visual.length > 0);
+    section.visual = next?.visual ?? previous?.visual ?? section.heading;
+  });
+  return resolved.map((section) => ({
+    ...section,
+    visual: section.visual.length > 0 ? section.visual : 'a scene from the narration',
+  }));
+}
+
+/** `"…"`, `“…”` or `'…'` — the shape a bare spoken line takes in a prompt. */
+function isQuotedSpeech(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 2) return false;
+  const pairs = [
+    ['"', '"'],
+    ['“', '”'],
+    ['„', '“'],
+    ["'", "'"],
+  ] as const;
+  return pairs.some(([open, close]) => trimmed.startsWith(open) && trimmed.endsWith(close));
+}
+
+/** A single leading `#` line is the video title. */
+function extractTitle(plain: string): string {
+  const match = /^[ \t]{0,3}#[ \t]+([^\n]+)/u.exec(plain.replace(/^\s+/u, ''));
+  return match === null ? '' : cleanInline(match[1] ?? '');
+}
+
+/**
+ * The heading that introduces a section: the last markdown heading line, or a
+ * `SCENE n …` block that ends the preceding text (which may be one long line).
+ */
+function extractHeading(pre: string): Heading {
+  const trimmed = pre.replace(/\s+$/u, '');
+  if (trimmed.length === 0) return NO_HEADING;
+
+  const lines = trimmed.split('\n');
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = (lines[index] ?? '').trim();
+    if (line.length === 0) continue;
+
+    const markdown = MD_HEADING_LINE.exec(line);
+    if (markdown !== null) return withRange(cleanInline(markdown[1] ?? ''));
+
+    const scene = SCENE_LINE.exec(line);
+    if (scene !== null) return withRange(cleanInline(scene[1] ?? ''));
+
+    return NO_HEADING;
+  }
+  return NO_HEADING;
+}
+
+/** Split a heading's `(0:15–0:40)` or `[0:15–0:40]` label off its text. */
+function withRange(content: string): Heading {
+  const parenthesised = PAREN_RANGE.exec(content);
+  if (parenthesised !== null) {
+    return {
+      heading: stripScenePrefix(cleanInline(content.replace(parenthesised[0], ' '))),
+      startMs: toMs(parenthesised[1], parenthesised[2]),
+      endMs: toMs(parenthesised[3], parenthesised[4]),
+    };
+  }
+
+  const bare = TIME_RANGE.exec(content);
+  if (bare !== null) {
+    return {
+      heading: cleanInline(bare[5] ?? ''),
+      startMs: toMs(bare[1], bare[2]),
+      endMs: toMs(bare[3], bare[4]),
+    };
+  }
+
+  return { heading: stripScenePrefix(content), startMs: null, endMs: null };
+}
+
+function stripScenePrefix(content: string): string {
+  return content.replace(/^SCENE\s+\d+\s*[–—:-]?\s*/iu, '').trim();
 }
 
 function toMs(minutes: string | undefined, seconds: string | undefined): number | null {

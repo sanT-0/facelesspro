@@ -8,8 +8,10 @@ import pytest
 import app.tts as tts_module
 from app.tts import (
     EdgeTTSEngine,
+    FallbackTTSEngine,
     Synthesis,
     TTSConfigurationError,
+    TTSError,
     build_tts_engine,
 )
 
@@ -73,7 +75,11 @@ def test_zero_pitch_is_the_same_request_as_no_pitch(
     assert "pitch" not in _FakeCommunicate.instances[0].kwargs
 
 
-def test_engine_chain_falls_back_to_edge_when_not_licensed() -> None:
+def test_engine_chain_falls_back_to_edge_when_not_licensed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tts_module.shutil, "which", lambda _name: None)
+
     engine = build_tts_engine(
         chain="edge,azure,indicf5,piper",
         require_licensed=False,
@@ -139,3 +145,92 @@ def test_a_chain_with_no_available_engine_fails() -> None:
             azure_key="",
             azure_region="",
         )
+
+
+class _FailingEngine:
+    """An engine that cannot speak a voice — a missing model, an empty reply."""
+
+    def __init__(self, message: str = "boom") -> None:
+        self.message = message
+        self.calls = 0
+
+    async def synthesize(
+        self, text: str, voice: str, *, pitch_percent: int | None = None
+    ) -> Synthesis:
+        self.calls += 1
+        raise TTSError(self.message)
+
+
+class _SilentEngine:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def synthesize(
+        self, text: str, voice: str, *, pitch_percent: int | None = None
+    ) -> Synthesis:
+        self.calls += 1
+        return Synthesis(audio=b"RIFFaudio", words=[], duration_ms=100)
+
+
+def test_fallback_chain_uses_the_next_engine_when_the_first_fails() -> None:
+    first = _FailingEngine()
+    second = _SilentEngine()
+    chain = FallbackTTSEngine([first, second])
+
+    synthesis = run(chain.synthesize("hello", "ta-IN-ValluvarNeural"))
+
+    assert synthesis.audio == b"RIFFaudio"
+    assert (first.calls, second.calls) == (1, 1)
+    assert chain.active_engine is second
+    assert chain.name == "_SilentEngine"
+
+
+def test_fallback_chain_raises_when_every_engine_fails() -> None:
+    chain = FallbackTTSEngine([_FailingEngine("first"), _FailingEngine("second")])
+
+    with pytest.raises(TTSError, match="every TTS engine failed"):
+        run(chain.synthesize("hello", "ta-IN-ValluvarNeural"))
+
+
+def test_two_available_engines_are_wrapped_in_a_fallback_chain(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(tts_module.shutil, "which", lambda _name: "/usr/local/bin/piper")
+    monkeypatch.setattr(tts_module.config, "DATA_DIR", str(tmp_path))
+
+    engine = build_tts_engine(
+        chain="piper,edge",
+        require_licensed=False,
+        azure_key="",
+        azure_region="",
+    )
+
+    assert isinstance(engine, FallbackTTSEngine)
+    assert [type(candidate).__name__ for candidate in engine.engines] == [
+        "PiperTTSEngine",
+        "EdgeTTSEngine",
+    ]
+
+
+def test_a_single_available_engine_is_not_wrapped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tts_module.shutil, "which", lambda _name: None)
+
+    engine = build_tts_engine(
+        chain="piper,edge",
+        require_licensed=False,
+        azure_key="",
+        azure_region="",
+    )
+
+    assert isinstance(engine, EdgeTTSEngine)
+
+
+def test_piper_tamil_voices_point_at_the_one_shipped_model() -> None:
+    """Hugging Face only publishes `ta/ta_IN/google/medium`; a typo is a 404."""
+    from app.tts import PiperTTSEngine
+
+    piper = PiperTTSEngine()
+    for voice in ("ta-IN-ValluvarNeural", "ta-IN-PallaviNeural", "ta", "ta-IN"):
+        assert piper._resolve_voice(voice) == "ta_IN-google-medium"

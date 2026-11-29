@@ -75,9 +75,12 @@ export function pollinationsImageOptionsFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): PollinationsImageOptions {
   const apiKey = env.POLLINATIONS_API_KEY?.trim();
-  // Pollinations works without API key (rate limited); key is optional
+  // Live evidence: Pollinations returns 401 without a key; key is now required.
+  if (!apiKey) {
+    throw new TypeError('missing POLLINATIONS_API_KEY');
+  }
   return {
-    apiKey: apiKey || undefined,
+    apiKey,
     baseUrl: normalizeBaseUrl(
       env.POLLINATIONS_BASE_URL?.trim() || DEFAULT_POLLINATIONS_BASE_URL,
     ),

@@ -615,3 +615,24 @@ export const assetSchema = z.strictObject({
   createdAt: isoDateTimeSchema,
 });
 export type Asset = z.infer<typeof assetSchema>;
+
+// --- story / script generation ----------------------------------------------
+
+export const SCRIPT_GENERATION_ADAPTERS = [
+  'gemini',
+  'groq',
+  'cloudflare',
+  'ollama',
+  'template',
+] as const;
+export const scriptGenerationAdapterSchema = z.enum(SCRIPT_GENERATION_ADAPTERS);
+export type ScriptGenerationAdapter = z.infer<typeof scriptGenerationAdapterSchema>;
+
+export const generateScriptResponseSchema = z.strictObject({
+  title: z.string().min(1),
+  script: z.string().min(1),
+  adapter: scriptGenerationAdapterSchema,
+  degradedFrom: z.array(scriptGenerationAdapterSchema),
+  estimatedSeconds: z.int().min(1),
+});
+export type GenerateScriptResponse = z.infer<typeof generateScriptResponseSchema>;

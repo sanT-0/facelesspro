@@ -549,6 +549,21 @@ Format: `[x] date — note`. Anything surprising goes in the note.
 - [ ] 2026-10-27 — `rate` joins the cache key if it is adopted (key is `(engine, voice, text)`
       today; the same text at a different rate is different audio). Not adopted yet: the verdict
       named gaps and timbre, and `rate=+12%` was only a prototype.
+- [x] 2026-11-29 — **`pollinationsImageOptionsFromEnv` now requires `POLLINATIONS_API_KEY`.**
+      The gate failed with 2 red tests: `pollinations.test.ts` expected the function to throw
+      `missing POLLINATIONS_API_KEY` when no key is supplied, and `factory.test.ts` expected
+      pollinations to be **skipped** (not degraded) when unconfigured. The implementation was
+      inconsistent with the live evidence already recorded in PROGRESS.md (2026-10-31: keyless
+      endpoint returned 401) and with the test contract. Fix: removed the \"optional\" comment
+      and added a guard that throws `TypeError('missing POLLINATIONS_API_KEY')` when
+      `POLLINATIONS_API_KEY` is absent or blank. No other code changed; the factory's
+      existing try/catch already treats a throwing `*OptionsFromEnv` as a configuration skip,
+      so no factory change was needed.
+      `npm run gate` → **130 files / 1652 tests passed**, typecheck and eslint clean.
+      **Observed:** both previously-failing tests green; no previously-passing test regressed.
+      **Assumed:** nothing — the test contract and live evidence were already consistent;
+      only the implementation lagged.
+
 - [ ] 2026-10-27 — text normalisation for glued suffixes (deferred, same family as numeral sandhi):
       `channel-க்கு` reaches the engine as `channel- க்கு`. No audible defect measured (42 ms word
       gap, one voice), but the dash survives into the spoken text and would reach captions; fix
@@ -2375,3 +2390,24 @@ file stays the single "what is actually true today" view.
 | 2026-11-28 | Production script parsing (Visual + Voiceover → narration + image cues) | A pasted production prompt (headings, `**Visual:**` directions, `**Voiceover:**` blocks, end-screen CTA) was being narrated verbatim. Added `parseProductionScript()` in `packages/core/src/production-script.ts` (pure, no I/O) that extracts only the Voiceover text as narration and pairs each section's Visual direction with its narration for image prompts. Contracts: `visualSections` array added to V3 request schema with reconstruction check (`normalizeScript(visualSections.map(text).join(' ')) === normalizeScript(script)`). API boundary: `apps/api/src/production-script.ts` → `normaliseV3Request()` parses when `visualSections` absent and `script` matches the production pattern; applies to both `POST /v1/ai-videos-v3` and `POST /v1/videos/plan`. Worker: `apps/worker/src/planner/heuristic.ts` → `buildSectionPlan()` packs scenes per section, offsets timings, adds `DEFAULT_SENTENCE_PAUSE_SECONDS` between sections, cycles visual cues (split on `.`/`;`/`,`) into `composeImagePrompt`, merges if over `MAX_SCENES`. `create-scenes.ts` uses `buildSectionPlan` when `visualSections` present; keeps reconstruction assertion. `create-vocal.ts` auto-selects `englishPairId` (`TTS_PAIR_EN`, default `andrew`) when script is English-only (`isEnglishOnly()` from core) and no `voiceId` given. Docs: studio textarea hint, `docker-compose.yml` + `.env.example` add `TTS_PAIR_EN`. Gate: typecheck + lint clean, **130 files / 1642 unit tests** (core 490, contracts 200, api 281, worker 503, db 76, planner 24, 4 new `buildSectionPlan` tests). **Observed:** the police prompt (4 303 chars, 7 sections) now produces narration-only script with `Visual:` directions driving images; `LIKE | SHARE | SUBSCRIBE` and `**[END SCREEN]**` are never spoken. **Assumed:** the Docker images need rebuild (`docker compose up -d --build`) to pick up `TTS_PAIR_EN` and the new API/worker logic; Azure Speech live synthesis still unproven (`AZURE_SPEECH_KEY` empty).
 | 2026-11-28 | Visual quality enhancer + Cloudflare Images integration | Added `enhanceVisualCue()` in `apps/worker/src/planner/heuristic.ts` that enriches raw `Visual:` cues with cinematic/anime/vector terms based on art style's `medium` (Cinematic: "cinematic lighting, volumetric fog, depth of field, 8k"; Anime: "cel shaded, vibrant colors"; Clean Minimal: "clean vector illustration, crisp edges"). Context-aware: close-up → shallow DoF, night → low-key lighting, sunrise → golden hour, action → motion blur. Cloudflare adapter fixed: removed seed param (causes 400), added seed to prompt for deterministic results (`--seed N`), returns request seed for validation. Seed validation in postprocess updated to skip for Cloudflare. Cloudflare capabilities set to `seed: true`. **Gate: 1652 tests pass.** **Observed:** Cloudflare working when quota available (video aca0aa8e: 37MB vs 9MB procedural), but free tier quota (10k neurons/day) exhausted after ~2 videos → falls back to procedural. **Assumed:** for production use, need Cloudflare Workers Paid plan or local ComfyUI for unlimited generations.
 | 2026-11-28 | Visual quality: production prompt enhancer + art style medium in planner | The procedural fallback (geometric shapes) was the only image source without GPU/credentials. Added `enhanceVisualCue()` in `apps/worker/src/planner/heuristic.ts` that enriches raw `Visual:` cues with cinematic/anime/vector terms based on the art style's `medium` (now passed via `PlanStyle.medium` from the stored profile). Cinematic gets "cinematic lighting, volumetric fog, depth of field, 8k"; Anime gets "cel shaded, vibrant colors, detailed linework"; Clean Minimal gets "clean vector illustration, crisp edges". Also adds context-aware terms: close-up → shallow DoF, wide → establishing shot, night → low-key lighting, sunrise → golden hour, action → motion blur. Updated `planStyleFromProfile()` to include `medium` from the art style profile. Gate: typecheck + lint clean, **130 files / 1652 unit tests** (10 new `enhanceVisualCue` tests). **Observed:** with a real image model (ComfyUI/Cloudflare/Pollinations), the same `Visual:` cues now produce production-quality prompts. Without a model, procedural remains the floor — run ComfyUI on `:8188` or add Cloudflare/Pollinations credentials for actual renders. **Assumed:** the seeded art styles (Cinematic, Clean Minimal, Vibrant Anime) cover the main aesthetics; custom art styles from reference videos (P3) can add more. |
+| 2026-11-29 | Production-script parser fixed for single-line scene prompts; Piper Tamil voice fixed; first end-to-end Pollinations video ✅ | See summary below. |
+
+## 2026-11-29 Summary
+
+### Production-script parser fix (single-line prompts)
+`parseProductionScript()` was line-based and missed `SCENE n (m:ss–m:ss) – TITLE` blocks on one line. Rewritten as marker-scanning (`Visual:`, `Voiceover:` positions anywhere), recognises parenthesised ranges, opening quoted beats, inherits nearest visual direction. 22 tests (was 16), narration-only output (1,385 chars, zero "Visual:"/"SCENE" leaks).
+
+### Piper Tamil voice fix
+`ta_IN-murugan-medium` returns 404 from Hugging Face (only `ta/ta_IN/google/medium` ships). Fixed VOICE_MAP → `ta_IN-google-medium`. Added `FallbackTTSEngine` that tries each engine in order, so Piper→Edge fallback works at runtime. `build_tts_engine()` now returns `FallbackTTSEngine` wrapping all configured engines. 154 pytest passed, 4 skipped.
+
+### First end-to-end Pollinations video
+Submitted the police production script via `POST /v1/ai-videos-v3` (Tamil, 5 sections, single-line SCENE blocks):
+- **create-scenes:** heuristic, 17 ms → 7 scenes, pure Tamil
+- **create-vocal:** Piper committed, 12.9 s
+- **create-images:** **Pollinations committed, 58.5 s, NO degradation**
+- **create-captions:** 8 ms
+- **render:** 1080p30, 108.6 s → **79.8 s, 22.3 MB MP4** (h264+AAC, 7 distinct frame PNGs ~900KB-1.2MB each)
+- **Invariants:** `concat(scenes.text) === narration` ✅, no stage directions in audio
+- Total pipeline ~3 min; images display cinematic enriched prompts with palette/style/negative clauses.
+
+**Gate: 132 files / 1671 unit tests; media pytest 154 passed, 4 skipped.**

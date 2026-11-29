@@ -10,7 +10,7 @@
 import { pathToFileURL } from 'node:url';
 
 import type { Database } from './client';
-import { artStyle, captionTemplate, member, user, workspace } from './schema';
+import { artStyle, captionTemplate, member, user, voice, workspace } from './schema';
 
 /** Fixed ids make the seed re-runnable and keep editor links stable in dev. */
 export const DEV_WORKSPACE_ID = '00000000-0000-4000-8000-000000000001';
@@ -223,8 +223,133 @@ export const BUILTIN_ART_STYLES = [
 export interface SeedResult {
   templates: number;
   artStyles: number;
+  voices: number;
   workspace: boolean;
 }
+
+/** Built-in voice pairs (workspace_id = null → visible to every workspace). */
+export const BUILTIN_VOICES = [
+  {
+    id: 'valluvar',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'ta-IN-ValluvarNeural',
+    name: 'Valluvar (male, Tamil) — default',
+    languages: ['ta', 'en'],
+    meta: {
+      description: 'One male Tamil speaker reads both languages. Approved default.',
+      gender: 'male',
+      accent: 'Tamil, India',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'pallavi',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'ta-IN-PallaviNeural',
+    name: 'Pallavi (female, Tamil)',
+    languages: ['ta', 'en'],
+    meta: {
+      description: 'Native Tamil female narrator. Approved on fresh text 2026-10-27.',
+      gender: 'female',
+      accent: 'Tamil, India',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'andrew',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'en-US-AndrewMultilingualNeural',
+    name: 'Andrew (male, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Male multilingual model; one speaker, US-English primary.',
+      gender: 'male',
+      accent: 'US English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'emma',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'en-US-EmmaMultilingualNeural',
+    name: 'Emma (female, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Female multilingual model; one speaker, US-English primary.',
+      gender: 'female',
+      accent: 'US English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'seraphina',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'de-DE-SeraphinaMultilingualNeural',
+    name: 'Seraphina (female, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Female option, approved on fresh text 2026-10-27; slowest of the four readers.',
+      gender: 'female',
+      accent: 'German English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'vivienne',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'fr-FR-VivienneMultilingualNeural',
+    name: 'Vivienne (female, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Female option, approved on fresh text 2026-10-27; fastest of the four readers.',
+      gender: 'female',
+      accent: 'French English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'thalita',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'pt-BR-ThalitaMultilingualNeural',
+    name: 'Thalita (female, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Female option, approved on fresh text 2026-10-27; fewest long pauses.',
+      gender: 'female',
+      accent: 'Brazilian English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+  {
+    id: 'ava',
+    workspace_id: null,
+    engine: 'edge',
+    external_id: 'en-US-AvaMultilingualNeural',
+    name: 'Ava (female, multilingual)',
+    languages: ['en', 'ta'],
+    meta: {
+      description: 'Female multilingual model; one speaker, US-English primary.',
+      gender: 'female',
+      accent: 'US English',
+      mixesEnglish: true,
+      wordTimings: true,
+    },
+  },
+] satisfies readonly (typeof voice.$inferInsert)[];
 
 /** Exported so the seed test can validate them against the row contracts. */
 export const DEV_WORKSPACE = {
@@ -274,9 +399,15 @@ export async function seedBuiltins(db: Database): Promise<SeedResult> {
     .values(DEV_USER)
     .onConflictDoNothing({ target: user.id });
 
+  const voices = await db
+    .insert(voice)
+    .values([...BUILTIN_VOICES])
+    .onConflictDoNothing({ target: voice.id })
+    .returning({ id: voice.id });
+
   await db.insert(member).values(DEV_MEMBER).onConflictDoNothing();
 
-  return { templates: templates.length, artStyles: artStyles.length, workspace: workspaces.length > 0 };
+  return { templates: templates.length, artStyles: artStyles.length, voices: voices.length, workspace: workspaces.length > 0 };
 }
 
 async function main(): Promise<void> {
@@ -288,6 +419,7 @@ async function main(): Promise<void> {
     console.log(
       `seed: ${result.templates} new caption templates, ` +
         `${result.artStyles} new art styles, ` +
+        `${result.voices} new voices, ` +
         `workspace ${result.workspace ? 'created' : 'already present'}`,
     );
   } finally {

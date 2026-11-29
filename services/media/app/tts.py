@@ -12,6 +12,13 @@ from typing import Protocol
 from . import config
 from .models import WordTiming
 
+# `edge` is optional at import time: a piper-only or azure-only install must
+# still start the service. The engine raises `TTSError` when it is missing.
+try:
+    import edge_tts
+except ImportError:  # pragma: no cover - exercised only without the extra
+    edge_tts = None  # type: ignore[assignment]
+
 TICKS_PER_MS = 10_000
 
 
@@ -53,7 +60,8 @@ class EdgeTTSEngine:
         *,
         pitch_percent: int | None = None,
     ) -> Synthesis:
-        import edge_tts
+        if edge_tts is None:  # pragma: no cover - installs without the extra
+            raise TTSError("edge-tts is not installed; set TTS=piper or TTS=azure")
 
         options: dict[str, str] = {}
         if pitch_percent is not None and pitch_percent != 0:
@@ -102,12 +110,14 @@ class PiperTTSEngine:
         "en-US-AndrewMultilingualNeural": "en_US-lessac-medium",
         "en-US-EmmaMultilingualNeural": "en_US-amy-medium",
         "en-US-AvaMultilingualNeural": "en_US-ryan-medium",
-        # Tamil voices (if available)
-        "ta-IN-ValluvarNeural": "ta_IN-murugan-medium",
-        "ta-IN-PallaviNeural": "ta_IN-priya-medium",
+        # Tamil: rhasspy/piper-voices ships a single Tamil model
+        # (`ta/ta_IN/google/medium`). Every Tamil id resolves to it so the chain
+        # never asks Hugging Face for a voice that does not exist.
+        "ta-IN-ValluvarNeural": "ta_IN-google-medium",
+        "ta-IN-PallaviNeural": "ta_IN-google-medium",
         # Fallback generic
         "en": "en_US-lessac-medium",
-        "ta": "ta_IN-murugan-medium",
+        "ta": "ta_IN-google-medium",
     }
 
     def __init__(self):
@@ -226,6 +236,58 @@ class PiperTTSEngine:
             output_path.unlink(missing_ok=True)
 
 
+class FallbackTTSEngine:
+    """Try each configured engine in order and remember the one that spoke.
+
+    `TTS=piper,edge,azure` is a preference order, not a single choice: a local
+    model that cannot speak a voice (a missing voice file, a language it was
+    never trained on) must not fail the step while a neural engine is also
+    configured. The engine that last succeeded stays first for the next request.
+    """
+
+    def __init__(self, engines: list[TTSEngine]) -> None:
+        if not engines:
+            raise TTSConfigurationError("a fallback chain needs at least one engine")
+        self._engines = list(engines)
+        self._active = 0
+
+    @property
+    def active_engine(self) -> TTSEngine:
+        return self._engines[self._active]
+
+    @property
+    def engines(self) -> list[TTSEngine]:
+        return list(self._engines)
+
+    @property
+    def name(self) -> str:
+        return type(self.active_engine).__name__
+
+    @property
+    def licensed(self) -> bool:
+        return bool(getattr(self.active_engine, "licensed", False))
+
+    async def synthesize(
+        self,
+        text: str,
+        voice: str,
+        *,
+        pitch_percent: int | None = None,
+    ) -> Synthesis:
+        failures: list[str] = []
+        for index, engine in enumerate(self._engines):
+            try:
+                synthesis = await engine.synthesize(
+                    text, voice, pitch_percent=pitch_percent
+                )
+            except Exception as exc:  # noqa: BLE001 - any engine failure falls through
+                failures.append(f"{type(engine).__name__}: {type(exc).__name__}: {exc}")
+                continue
+            self._active = index
+            return synthesis
+        raise TTSError("every TTS engine failed: " + " | ".join(failures))
+
+
 def build_tts_engine(
     *,
     chain: str | None = None,
@@ -233,12 +295,14 @@ def build_tts_engine(
     azure_key: str | None = None,
     azure_region: str | None = None,
 ) -> TTSEngine:
-    """Select the first engine in `TTS` that can start.
+    """Select the engines in `TTS` that can start, in preference order.
 
-    `edge` is skipped when `TTS_REQUIRE_LICENSED=1`, which is what makes a public
-    deployment fail closed instead of silently shipping the unlicensed engine.
-    Unimplemented adapters (`indicf5`) are skipped, not fatal, so the
-    documented chain keeps working as they land.
+    A single available engine is returned as-is; two or more are wrapped in
+    `FallbackTTSEngine` so a runtime failure in the preferred engine still
+    produces audio. `edge` is skipped when `TTS_REQUIRE_LICENSED=1`, which is
+    what makes a public deployment fail closed instead of silently shipping the
+    unlicensed engine. Unimplemented adapters (`indicf5`) are skipped, not
+    fatal, so the documented chain keeps working as they land.
     """
     raw_chain = config.TTS if chain is None else chain
     require = (
@@ -252,30 +316,33 @@ def build_tts_engine(
         raise TTSConfigurationError("TTS is empty; set at least one engine")
 
     skipped: list[str] = []
+    candidates: list[TTSEngine] = []
     for name in names:
         if name == "edge":
             if require:
                 skipped.append("edge (unlicensed)")
                 continue
-            return EdgeTTSEngine()
+            candidates.append(EdgeTTSEngine())
+            continue
         if name == "azure":
             if key and region:
                 # Imported lazily so edge-only installs need no Azure SDK.
                 from .azure_tts import AzureTTSEngine
 
-                return AzureTTSEngine(key, region)
+                candidates.append(AzureTTSEngine(key, region))
+                continue
             skipped.append("azure (AZURE_SPEECH_KEY/AZURE_SPEECH_REGION unset)")
             continue
         if name == "piper":
             try:
                 # Check if piper binary exists
                 if shutil.which("piper"):
-                    return PiperTTSEngine()
+                    candidates.append(PiperTTSEngine())
+                    continue
                 skipped.append("piper (binary not found, install with: pip install piper-tts)")
-                continue
-            except Exception as e:
-                skipped.append(f"piper ({e})")
-                continue
+            except Exception as exc:  # noqa: BLE001 - a broken install is skippable
+                skipped.append(f"piper ({exc})")
+            continue
         if name == "indicf5":
             skipped.append("indicf5 (adapter not implemented)")
             continue
@@ -283,9 +350,12 @@ def build_tts_engine(
             f"unknown TTS engine {name!r} in TTS={raw_chain!r}"
         )
 
-    detail = ", ".join(skipped) if skipped else "empty chain"
-    if require:
-        raise TTSConfigurationError(
-            "TTS_REQUIRE_LICENSED=1 but no licensed engine could start: " + detail
-        )
-    raise TTSConfigurationError("no TTS engine could start: " + detail)
+    if not candidates:
+        detail = ", ".join(skipped) if skipped else "empty chain"
+        if require:
+            raise TTSConfigurationError(
+                "TTS_REQUIRE_LICENSED=1 but no licensed engine could start: " + detail
+            )
+        raise TTSConfigurationError("no TTS engine could start: " + detail)
+
+    return candidates[0] if len(candidates) == 1 else FallbackTTSEngine(candidates)

@@ -40,6 +40,8 @@ import { createMemberRoutes } from './members';
 import type { MemberRouteDeps } from './members';
 import { createVideoRoutes } from './videos';
 import type { VideoRouteDeps } from './videos';
+import { createScriptRoutes } from './scripts';
+import type { ScriptRouteDeps } from './scripts';
 
 /**
  * The api as a set of routes over injected dependencies.
@@ -56,7 +58,8 @@ export interface ApiDeps
     ApiKeyRouteDeps,
     WorkspaceRouteDeps,
     BalanceRouteDeps,
-    MemberRouteDeps {
+    MemberRouteDeps,
+    ScriptRouteDeps {
   /**
    * Structured log sink. `server.ts` passes the real one; tests pass a capture
    * or nothing, so an app built in a test stays silent (docs/10 §7).
@@ -325,6 +328,11 @@ export function createApp(deps: ApiDeps): Hono {
    * Accepts optional `templateId`, `render`, `webhookUrl` as multipart fields.
    */
   app.route('/v1/caption-videos', createCaptionVideosRoutes(deps));
+
+  /**
+   * `POST /v1/scripts/generate` — generate a YouTube story script from a topic.
+   */
+  app.route('/v1/scripts', createScriptRoutes(deps));
 
   /**
    * `POST /v1/files` — multipart file upload. Auth and rate limits come from

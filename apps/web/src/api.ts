@@ -137,8 +137,8 @@ export interface PlannedScene {
 
 export interface ScenePlan {
   scenes: PlannedScene[];
-  adapter: 'cloudflare' | 'groq' | 'ollama' | 'heuristic';
-  degradedFrom: Array<'cloudflare' | 'groq' | 'ollama' | 'heuristic'>;
+  adapter: 'cloudflare' | 'groq' | 'gemini' | 'ollama' | 'heuristic';
+  degradedFrom: Array<'cloudflare' | 'groq' | 'gemini' | 'ollama' | 'heuristic'>;
   totalMs: number;
 }
 
@@ -171,7 +171,10 @@ export async function createVideoV3(body: {
   };
   captions?: boolean;
   captionTemplateId?: number;
+  captionSpec?: CaptionSpec;
   render?: { resolution: number; frameRate: number; format: string };
+  music?: { key: string; gainDb?: number; ducking?: boolean };
+  characterReference?: { imageKey?: string; description?: string };
   webhookUrl?: string;
 }): Promise<{
   id: string;
@@ -502,4 +505,24 @@ export async function uploadFile(file: File): Promise<{
   const formData = new FormData();
   formData.append('file', file);
   return apiJson(`/files`, { method: 'POST', body: formData });
+}
+
+export async function generateScript(body: {
+  topic: string;
+  language?: 'tamil' | 'english' | 'tanglish';
+  tone?: 'storytelling' | 'educational' | 'cinematic' | 'motivational' | 'thriller';
+  targetSeconds?: number;
+  characterHint?: string;
+  includeVisuals?: boolean;
+}): Promise<{
+  title: string;
+  script: string;
+  adapter: string;
+  degradedFrom: string[];
+  estimatedSeconds: number;
+}> {
+  return apiJson('/scripts/generate', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }

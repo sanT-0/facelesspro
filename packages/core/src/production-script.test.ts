@@ -267,3 +267,115 @@ describe('parseProductionScript', () => {
     expect(parsed.sections[0]?.visual).toBe('ஒரு தெரு');
   });
 });
+
+/**
+ * A prompt pasted from a chat window often arrives as one line with no
+ * newlines, using `SCENE n (m:ss–m:ss) – TITLE` blocks. Splitting by line there
+ * produced a single section whose "narration" contained every visual direction.
+ */
+const SCENE_PROMPT = [
+  'Visual: Dark screen, police siren, an officer buttoning his uniform.',
+  'Voiceover: "Hook line."',
+  'SCENE 2 (0:15–0:40) – DAILY DUTY Visual: Show city traffic.',
+  'Voiceover: "Second line."',
+  'SCENE 3 (0:40–1:10) – SACRIFICES Visual: Midnight rain patrol.',
+  'Voiceover: "Third line."',
+  'FINAL SCREEN: Display the title.',
+  'Add cinematic music.',
+  'IMPORTANT INSTRUCTIONS: 1. Keep it consistent.',
+].join(' ');
+
+describe('parseProductionScript on a single-line scene prompt', () => {
+  it('splits scene blocks that share one line', () => {
+    const parsed = parseProductionScript(SCENE_PROMPT);
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.sections.map((section) => section.narration)).toEqual([
+      'Hook line.',
+      'Second line.',
+      'Third line.',
+    ]);
+  });
+
+  it('keeps each scene heading and its parenthesised range', () => {
+    const parsed = parseProductionScript(SCENE_PROMPT);
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.sections[0]).toMatchObject({ heading: '', startMs: null, endMs: null });
+    expect(parsed.sections[1]).toMatchObject({
+      heading: 'DAILY DUTY',
+      startMs: 15_000,
+      endMs: 40_000,
+    });
+    expect(parsed.sections[2]).toMatchObject({
+      heading: 'SACRIFICES',
+      startMs: 40_000,
+      endMs: 70_000,
+    });
+  });
+
+  it('gives every scene its own visual direction', () => {
+    const parsed = parseProductionScript(SCENE_PROMPT);
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.sections.map((section) => section.visual)).toEqual([
+      'Dark screen, police siren, an officer buttoning his uniform.',
+      'Show city traffic.',
+      'Midnight rain patrol.',
+    ]);
+  });
+
+  it('never narrates a visual direction or a trailing stage direction', () => {
+    const parsed = parseProductionScript(SCENE_PROMPT);
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.narration).not.toContain('Visual');
+    expect(parsed.narration).not.toContain('Show city traffic');
+    expect(parsed.narration).not.toContain('SCENE');
+    expect(parsed.narration).not.toContain('FINAL SCREEN');
+    expect(parsed.narration).not.toContain('IMPORTANT INSTRUCTIONS');
+    expect(parsed.narration).not.toContain('cinematic music');
+  });
+
+  it('narrates Tamil scene blocks without their directions', () => {
+    const parsed = parseProductionScript(
+      [
+        'Visual: இருண்ட திரை, காவல் சைரன்.',
+        'Voiceover: "முதல் வரி."',
+        'SCENE 2 (0:15–0:40) – தினசரி பணி Visual: சென்னை போக்குவரத்து.',
+        'Voiceover: "இரண்டாம் வரி."',
+        'FINAL SCREEN: தலைப்பு.',
+      ].join(' '),
+    );
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.sections.map((section) => section.narration)).toEqual([
+      'முதல் வரி.',
+      'இரண்டாம் வரி.',
+    ]);
+    expect(parsed.sections[1]).toMatchObject({
+      heading: 'தினசரி பணி',
+      startMs: 15_000,
+      endMs: 40_000,
+      visual: 'சென்னை போக்குவரத்து.',
+    });
+  });
+
+  it('keeps a bare quoted opening beat instead of dropping it', () => {
+    const parsed = parseProductionScript(
+      [
+        '"Opening line."',
+        'SCENE 2 (0:15–0:40) – DAILY DUTY Visual: Show traffic.',
+        'Voiceover: "Second line."',
+      ].join(' '),
+    );
+    if (parsed === null) throw new Error('expected a production script');
+
+    expect(parsed.sections.map((section) => section.narration)).toEqual([
+      'Opening line.',
+      'Second line.',
+    ]);
+    expect(parsed.sections[0]).toMatchObject({ heading: '', visual: 'Show traffic.' });
+    expect(parsed.sections[1]).toMatchObject({ heading: 'DAILY DUTY', visual: 'Show traffic.' });
+  });
+});
