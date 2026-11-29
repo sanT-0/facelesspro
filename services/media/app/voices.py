@@ -132,6 +132,48 @@ _VOICES: tuple[Voice, ...] = (
         word_timings=True,
         label="Kumar (Tamil, Sri Lanka)",
     ),
+    # edge-tts (ta-MY) — Malaysian Tamil
+    Voice(
+        id="ta-MY-SuryaNeural",
+        engine="edge",
+        locale="ta-MY",
+        languages=("ta",),
+        gender="male",
+        mixes_english=False,
+        word_timings=True,
+        label="Surya (Tamil, Malaysia)",
+    ),
+    Voice(
+        id="ta-MY-KaniNeural",
+        engine="edge",
+        locale="ta-MY",
+        languages=("ta",),
+        gender="female",
+        mixes_english=True,
+        word_timings=True,
+        label="Kani (Tamil, Malaysia)",
+    ),
+    # edge-tts (ta-SG) — Singapore Tamil
+    Voice(
+        id="ta-SG-AnbuNeural",
+        engine="edge",
+        locale="ta-SG",
+        languages=("ta",),
+        gender="male",
+        mixes_english=False,
+        word_timings=True,
+        label="Anbu (Tamil, Singapore)",
+    ),
+    Voice(
+        id="ta-SG-VenbaNeural",
+        engine="edge",
+        locale="ta-SG",
+        languages=("ta",),
+        gender="female",
+        mixes_english=True,
+        word_timings=True,
+        label="Venba (Tamil, Singapore)",
+    ),
     # Multilingual models: one speaker for every supported language, Tamil
     # included (Azure documents ta-IN for `*MultilingualNeural`). This is the
     # only way to get a second-language speaker that is literally the first
@@ -145,6 +187,16 @@ _VOICES: tuple[Voice, ...] = (
         mixes_english=True,
         word_timings=True,
         label="Andrew (multilingual, male; Tamil is a secondary language)",
+    ),
+    Voice(
+        id="en-US-BrianMultilingualNeural",
+        engine="edge",
+        locale="en-US",
+        languages=("en", "ta"),
+        gender="male",
+        mixes_english=True,
+        word_timings=True,
+        label="Brian (multilingual, male; Tamil is a secondary language)",
     ),
     Voice(
         id="en-US-AvaMultilingualNeural",
@@ -256,16 +308,34 @@ _PAIRS: tuple[VoicePair, ...] = (
         notes="default narration; one male Tamil speaker reads the English too",
     ),
     VoicePair(
-        id="pallavi",
-        ta="ta-IN-PallaviNeural",
-        en="ta-IN-PallaviNeural",
-        notes="female default, approved on fresh text 2026-10-27; native ta-IN, one speaker",
-    ),
-    VoicePair(
         id="andrew",
         ta="en-US-AndrewMultilingualNeural",
         en="en-US-AndrewMultilingualNeural",
-        notes="male multilingual model; one speaker, US-English primary",
+        notes="male multilingual model; one speaker, US-English primary, Tamil supported",
+    ),
+    VoicePair(
+        id="brian",
+        ta="en-US-BrianMultilingualNeural",
+        en="en-US-BrianMultilingualNeural",
+        notes="male multilingual model; deep voice, US-English primary, Tamil supported",
+    ),
+    VoicePair(
+        id="kishore",
+        ta="ta-LK-KumarNeural",
+        en="ta-LK-KumarNeural",
+        notes="male Tamil (Sri Lanka); native ta-LK, one speaker",
+    ),
+    VoicePair(
+        id="surya",
+        ta="ta-MY-SuryaNeural",
+        en="en-US-BrianMultilingualNeural",
+        notes="male Tamil (Malaysia); ta-MY for Tamil, Brian for English",
+    ),
+    VoicePair(
+        id="anbu",
+        ta="ta-SG-AnbuNeural",
+        en="en-US-BrianMultilingualNeural",
+        notes="male Tamil (Singapore); ta-SG for Tamil, Brian for English",
     ),
     VoicePair(
         id="emma",
@@ -313,7 +383,7 @@ _PAIRS: tuple[VoicePair, ...] = (
 
 PAIRS: dict[str, VoicePair] = {pair.id: pair for pair in _PAIRS}
 
-DEFAULT_PAIR_ID = "valluvar"
+DEFAULT_PAIR_ID = "andrew"
 
 
 # --- lookup ------------------------------------------------------------------

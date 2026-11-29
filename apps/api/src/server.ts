@@ -143,7 +143,8 @@ async function main(): Promise<void> {
 
       // Estimate minutes and check limits
       const estimatedMinutes = estimateMinutes(input.body);
-      const resolution = input.body.body.render?.resolution ?? 1080;
+      const renderFlag = input.body.body.render;
+      const resolution = renderFlag && typeof renderFlag === 'object' ? renderFlag.resolution : 1080;
 
       // Get current month's usage from credit ledger
       const monthStart = new Date();

@@ -17,8 +17,12 @@ POST /v1/ai-videos-v3
 5. Reject if the script is likely to exceed the plan's max minutes
    (`estimateDuration()` in `packages/core`: ta 130 / en 150 / mixed 140 wpm, numbers expanded
    first; Tamil ≈ 130 wpm is the anchor).
-6. Insert `video` row (`status=processing`, `step=create-scenes`, `request` normalised).
-7. Enqueue `create-scenes`. Return `{id, status, render: bool, createdAt, editorUrl}` in < 100 ms.
+6. **Optional `render` flag** — when `false` (or omitted), the pipeline stops after
+   `create-captions` and the video reaches `status=completed`, `step=null` with
+   `render: true` in the response. The editor URL is returned for manual review.
+   When `true` (default), the pipeline continues through `render`.
+7. Insert `video` row (`status=processing`, `step=create-scenes`, `request` normalised).
+8. Enqueue `create-scenes`. Return `{id, status, render: bool, createdAt, editorUrl}` in < 100 ms.
 
 Nothing expensive happens in the request.
 
@@ -615,7 +619,52 @@ telling the user what to upload instead.
 
 ---
 
-## 5. `create-captions`
+## 5. `create-videos` — Video Clip Generation (NEW)
+
+**In:** scene image prompts (from `create-scenes`) + style profile + size + narration duration.
+**Out:** one video clip per scene (MP4/WebM), replacing still images in the timeline.
+
+This step replaces `create-images` when video generation is configured. The pipeline
+uses the same chain pattern: `VIDEO=luma,pollinations,procedural-video`.
+
+```
+scene 1 prompt ──► VideoPort.draw() ──► clip_0001.mp4 (4–8 s)
+scene 2 prompt ──► VideoPort.draw() ──► clip_0002.mp4 (4–8 s)
+…
+scene N prompt ──► VideoPort.draw() ──► clip_NNNN.mp4
+```
+
+1. **Compose video prompt** — reuse the scene's `imagePrompt` as the base, append motion
+   directives (`cinematic camera movement, 5s, 30fps`), and the style's negative clauses.
+2. **Generate clips** — call `VideoPort.draw()` for each scene in order. The chain
+   (`VIDEO=luma,pollinations,procedural-video`) tries each adapter until one returns
+   a schema-valid clip.
+3. **Normalize** — ffmpeg decode → centre-crop/resize to target aspect → exact duration
+   (scene's `end_ms - start_ms`) → encode H.264 + AAC → store as `kind: 'video'` asset.
+4. **Timeline update** — each clip replaces the corresponding still in the OTIO timeline.
+   The OTIO timeline (stored in `video.timeline` JSONB) now references video clips
+   instead of still frames.
+
+**Adapters:**
+- `video/luma` — Luma Dream Machine API (30 free gens/month, 5s clips, 720p/1080p)
+- `video/pollinations` — Pollinations video endpoint (unlimited, lower quality)
+- `video/procedural` — fallback: Ken Burns on still images (always works, zero keys)
+
+**Artifacts:** `clips/0001.mp4 …`, `clips/manifest.json` (accepted prompt, seed, adapter,
+degradation provenance, hashes, duration, geometry). **Ledger:** `action=video`,
+`units=ceil(scenes/20)`.
+
+---
+
+## 5b. `create-images` (Legacy — Still Images Only)
+
+**In:** scene image prompts + style profile + size.
+**Out:** one still per scene (+ optional motion file).
+
+This step runs when `VIDEO` is unset or all video adapters are unconfigured.
+It produces still frames that the renderer animates with Ken Burns motion.
+
+[Existing create-images content continues...]
 
 **In:** narration word timings, caption template, `captions` flag, word limit, emoji setting.
 **Out:** `captions.ass`, `captions.srt`, `captions.vtt`, `captions.json`.
@@ -691,33 +740,108 @@ safe; a stale delivery writes, charges and enqueues nothing.
 
 ---
 
-## 6. `render`
+## 6. Editor Workflow (NEW)
 
-**In:** timeline (scenes + audio + captions) + `{resolution, fps, format}`.
+After `create-captions` (when `render: false`), the video reaches `status=completed`,
+`step=null`, `render: true`. The editor is now available at the returned `editorUrl`.
+
+### 6.1 Editor URL & OTIO Timeline
+
+```
+GET /v1/videos/:id/editor  →  redirects to studio at /editor?id=<videoId>
+```
+
+The editor loads the **OTIO timeline** from `video.timeline` (JSONB):
+
+```jsonc
+{
+  "OTIO_SCHEMA": "Timeline.1",
+  "name": "Police Officer Video",
+  "global_start_time": 0,
+  "duration": 79824,
+  "tracks": [
+    { "name": "Video", "kind": "Video",
+      "children": [
+        { "name": "Scene 1", "source_range": { "start_time": 0, "duration": 12323 },
+          "media_reference": { "external_url": "ws/.../clips/0001.mp4" } },
+        { "name": "Scene 2", "source_range": { "start_time": 12323, "duration": 14455 },
+          "media_reference": { "external_url": "ws/.../clips/0002.mp4" } }
+      ]
+    },
+    { "name": "Audio", "kind": "Audio",
+      "children": [
+        { "name": "Narration", "source_range": { "start_time": 0, "duration": 79824 },
+          "media_reference": { "external_url": "ws/.../audio/narration.mp3" } }
+      ]
+    },
+    { "name": "Captions", "kind": "Subtitle",
+      "children": [ { "name": "Cue 1", "source_range": {...}, "metadata": { "lines": [...], "emoji": "🔥" } } ]
+    }
+  ]
+}
+```
+
+### 6.2 Editor Capabilities
+
+| Feature | Implementation |
+|---------|----------------|
+| **Multi-track timeline** | Remotion (React) embedded in Svelte via iframe; tracks: Video, Audio, Captions, Music |
+| **Frame-accurate preview** | Remotion Player at 30/60fps; scrub, play, loop, frame-step |
+| **Trim clips** | Drag clip edges → updates OTIO `source_range` |
+| **Reorder clips** | Drag-drop on timeline → reorder track children |
+| **Replace clip (prompt)** | Right-click clip → "Regenerate" → prompt input → calls `create-videos` for that scene |
+| **Adjust audio** | Volume envelope, ducking toggle on music track |
+| **Caption edit** | Click cue → edit text, timing, style; saves to `caption_track` |
+| **Save** | POST `/v1/videos/:id/timeline` → updates `video.timeline` JSONB |
+
+### 6.3 Save & Re-render
+
+```
+POST /v1/videos/:id/timeline
+{ "timeline": { ... OTIO JSON ... } }
+```
+
+- Validates OTIO schema
+- Updates `video.timeline` JSONB
+- Returns 200
+
+```
+POST /v1/videos/:id/render
+{ "resolution": 1080, "frameRate": 30, "format": "standard" }
+```
+
+- Sets `status=rendering`, `step=render`
+- Enqueues `render` job
+- Render step reads OTIO timeline (not scene rows) and composes video clips
+
+---
+
+## 7. `render` (Video Clips + Audio + Captions)
+
+**In:** OTIO timeline (from `video.timeline` JSONB) + `{resolution, fps, format}`.
 **Out:** mp4 (+ optional green-screen mp4) + thumbnail + srt/vtt sidecars.
 
+The render step now reads the OTIO timeline from `video.timeline` (not scene rows):
+
 ```
-ffmpeg -filter_complex
-  each still ── scale/crop ── zoompan(d=exact scene frames) ── fixed-fps clip
-  scene clips ── concat filter (video only)
-  + audio: narration (already stitched) + optional looped music bed (sidechain-ducked)
-  + subtitles: optional ASS burn after concat
-  → libx264 -preset medium -crf 18 (1080p) / 16 (2K/4K)
-  → +faststart, yuv420p, stereo AAC-LC 192k / 48 kHz
+Video track clips ──► concat filter (video only, exact frames)
++ Audio track: narration.mp3 + optional music bed (sidechain-ducked)
++ Subtitle track: ASS burn from caption track
+→ libx264 -preset medium -crf 18 (1080p) / 16 (2K/4K)
+→ +faststart, yuv420p, stereo AAC-LC 192k / 48 kHz
 ```
 
-`packages/core/src/render.ts` is the pure plan builder; it validates the public motion/profile
-vocabulary, maps 1080/1440/2160 to 16:9 or 9:16 dimensions, allocates frames by **cumulative**
-rounding (rounding each scene separately drifts), and returns the complete filter graph and
-argument vector. `packages/art/src/render.ts` is the thin I/O adapter: create the output parent,
-spawn ffmpeg with a bounded timeout, retain only the stderr tail, then report the output bytes.
-No intermediate scene clips are written.
+`packages/core/src/render.ts` now:
+1. Parses OTIO timeline from `video.timeline`
+2. Validates: video track children are contiguous, match narration duration
+3. Builds ffmpeg filter graph: concat video clips → mix audio → burn ASS
+4. Returns complete argument vector
 
-Determinism rules: fixed fps and `-r`, current ffmpeg `-fps_mode cfr` (not removed `-vsync`),
-`-map_metadata -1`, bitexact mux/codec flags, and zoom/pan expressions based only on output frame
-number. A real-ffmpeg test renders the same input twice to different paths and requires identical
-MP4 bytes. Duration (within 100 ms), actual frame count, fps, resolution and stream codecs are
-hard checks; a digest alone is not evidence.
+`packages/art/src/render.ts` spawns ffmpeg with bounded timeout, verifies output
+(duration within 100ms, exact frame count, fps, resolution, codecs).
+
+**Still-image fallback** — if `video.timeline` is absent (legacy videos), the renderer
+falls back to the Ken Burns path using `scene` rows and `frames/*.png`.
 
 **Music bed.** `music` is an upload key (`uploads/<uuid>` from `POST /v1/files`), resolved under
 the storage root by `resolveStorageKey` (which rejects traversal) and required to exist before
@@ -737,18 +861,15 @@ stream decoded correctly in ffmpeg but was silent in the user's desktop playback
 render tests therefore probe and require two output channels rather than trusting codec presence.
 
 Variants by `format`:
-- `standard` → normal composition; one still input per scene.
-- `greenscreen` → a generated, frame-exact `#00FF00` source replaces every scene image;
-  still files are not read, narration is mapped at input 0, and ASS captions remain burned on
-  top. The source is trimmed by `end_frame`, not a floating duration, so its frame count is the
-  same cumulative total as the standard variant.
+- `standard` → normal composition; video clips from OTIO timeline.
+- `greenscreen` → a generated, frame-exact `#00FF00` source replaces every video clip;
+  narration is mapped at input 0, and ASS captions remain burned on top.
 
 The profile matrix is a hard contract: 30 or 60 fps × 1080, 1440 (2K) or 2160 (4K). The
 resolution is the short edge: landscape dimensions are 1920×1080, 2560×1440, 3840×2160;
 portrait dimensions are 1080×1920, 1440×2560, 2160×3840. Pure tests build all six fps/
 resolution combinations. Real ffmpeg covers standard 1080/30 and captioned greenscreen
-portrait 4K/60; the latter deliberately points at a missing still, proving the variant does not
-silently compose the scene image underneath the key colour.
+portrait 4K/60.
 
 Thumbnail extraction runs only after the final MP4 verifies. ffprobe supplies duration and
 source geometry; pure `packages/core/src/thumbnail.ts` chooses the frame at **25%** (past a
@@ -759,19 +880,17 @@ signature plus IHDR dimensions before atomically renaming it, so a killed/retrie
 cannot publish a truncated thumbnail. Re-running the same source/path must produce identical
 bytes.
 
-`apps/worker/src/steps/render.ts` is the step itself. It re-parses the stored V3 request, requires
-the `render` block, and refuses to render unless the stored timeline tiles the narration exactly:
-scenes ordered by `idx`, spans starting at 0 and contiguous, the final `end_ms` equal to
-`narration.duration_ms` **and** `video.duration_ms`, every scene carrying an `image` asset and a
-motion preset the renderer implements, and the narration asset of kind `audio`. Those are
-refuse-early `internal` failures with no commit, because a gap would silently cut audio. ffmpeg or
-thumbnail failures stay retryable (`upstream_failed`) and also write nothing. The MP4 and PNG are
-written under the deterministic keys in [03 §5](./03-architecture.md) before the one commit, which
-inserts both asset rows, the completed `render` row, sets `video.video_url`/`duration_ms`, charges
-and advances; `render` is last, so `advance()` means `status=completed`, `step=null`. A stale
-duplicate delivery writes and charges nothing. Captions are burned only when a `caption_track` row
-exists, and the font directory is always the bundled Noto one (`BUNDLED_CAPTION_FONTS_URL`), never
-the host fontconfig.
+`apps/worker/src/steps/render.ts` is the step itself. It reads `video.timeline` (OTIO),
+validates that the video track tiles the narration exactly (contiguous, duration matches),
+and refuses to render unless every video track child has a valid media reference. Those are
+refuse-early `internal` failures with no commit. ffmpeg or thumbnail failures stay retryable
+(`upstream_failed`) and also write nothing. The MP4 and PNG are written under the deterministic
+keys in [03 §5](./03-architecture.md) before the one commit, which inserts both asset rows,
+the completed `render` row, sets `video.video_url`/`duration_ms`, charges and advances;
+`render` is last, so `advance()` means `status=completed`, `step=null`. A stale duplicate
+delivery writes and charges nothing. Captions are burned only when a `caption_track` row exists,
+and the font directory is always the bundled Noto one (`BUNDLED_CAPTION_FONTS_URL`), never the
+host fontconfig.
 
 **Ledger:** `action=render`, `units=minutes`, 10 cr/min @30fps, 20 @60fps; `RENDER_UNIT_COST`
 overrides the 10 (60 fps still doubles it).

@@ -42,7 +42,7 @@ import type {
   StyleProfile,
 } from '@facelesspro/contracts';
 import { rgbHistogram, sceneSeedFor } from '@facelesspro/core';
-import { asset, findArtStyle, scene, video } from '@facelesspro/db';
+import { asset, findArtStyle, scene, video as videoTable } from '@facelesspro/db';
 import type { Database } from '@facelesspro/db';
 import { StepFailure, withStep } from '@facelesspro/queue';
 import type {
@@ -216,6 +216,26 @@ export function createCreateImagesWork(deps: CreateImagesWorkDeps): StepBody {
     }
     if (row.data.request.kind !== row.data.kind) {
       throw new StepFailure('internal', 'stored request kind does not match the video kind');
+    }
+
+    // Check for render: false - skip image generation for staged pipeline
+    const requestBody = row.data.request.body as Record<string, unknown> | undefined;
+    const renderFlag = requestBody?.render;
+    if (renderFlag === false) {
+      // When render is false, skip images AND mark video as completed (no render)
+      await ctx.transaction(async (tx) => {
+        await tx.db
+          .update(videoTable)
+          .set({
+            status: 'completed',
+            step: null,
+            error: null,
+            updated_at: sql`now()`,
+          })
+          .where(eq(videoTable.id, ctx.videoId));
+        await tx.fireWebhook('completed');
+      });
+      return;
     }
 
     let profile: StyleProfile;
@@ -431,7 +451,7 @@ export function createCreateImagesWork(deps: CreateImagesWorkDeps): StepBody {
       // Record the background video asset ID in the request body for render
       if (request.data.backgroundVideoId) {
         const updatedBody = { ...row.data.request.body, _robloxAssets: { backgroundAssetId: request.data.backgroundVideoId } };
-        await ctx.db.update(video).set({ request: { kind: 'roblox', body: updatedBody } }).where(eq(video.id, ctx.videoId));
+        await ctx.db.update(videoTable).set({ request: { kind: 'roblox', body: updatedBody } }).where(eq(videoTable.id, ctx.videoId));
       }
 
       ctx.observe({ adapter: 'background-video', items: 0, ok: 0, bytes: 0, costUnits: 0, degradedFrom: '' });
@@ -667,9 +687,9 @@ export function createCreateImagesWork(deps: CreateImagesWorkDeps): StepBody {
           },
         };
         await tx.db
-          .update(video)
+          .update(videoTable)
           .set({ request: { kind: 'quiz', body: updatedBody } })
-          .where(eq(video.id, ctx.videoId));
+          .where(eq(videoTable.id, ctx.videoId));
       }
 
       await tx.charge({
@@ -872,7 +892,7 @@ async function redrawOneScene(ctx: StepContext, work: RedrawWork): Promise<void>
     });
     await tx.charge({ action: 'image', units: 1, unitCost: work.unitCost });
     await tx.db
-      .update(video)
+      .update(videoTable)
       .set({
         redraw: null,
         status: 'rendering',
@@ -880,7 +900,7 @@ async function redrawOneScene(ctx: StepContext, work: RedrawWork): Promise<void>
         error: null,
         updated_at: sql`now()`,
       })
-      .where(eq(video.id, ctx.videoId));
+      .where(eq(videoTable.id, ctx.videoId));
     await tx.enqueue('render');
   });
 }

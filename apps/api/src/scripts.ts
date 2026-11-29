@@ -108,6 +108,8 @@ function parseLlmScriptJson(raw: string, fallbackSeconds: number): { title: stri
 function templateFallback(input: GenerateScriptRequestParsed): { title: string; script: string } {
   const title = input.topic.slice(0, 80);
   const char = input.characterHint ? `${input.characterHint}, ` : '';
+  const targetMinutes = Math.max(1, Math.ceil(input.targetSeconds / 60));
+
   const intro =
     input.language === 'tamil'
       ? `இன்று நாம் பார்க்கப் போவது ${input.topic} பற்றிய ஒரு சுவாரசியமான கதை.`
@@ -131,27 +133,56 @@ function templateFallback(input: GenerateScriptRequestParsed): { title: string; 
     return { title, script: `${intro} ${middle} ${outro}` };
   }
 
-  return {
-    title,
-    script: [
-      `# ${title}`,
-      '',
-      '### [0:00-0:15] OPENING HOOK',
-      `**Visual:** ${char}dramatic wide shot introducing ${input.topic}, cinematic lighting`,
-      '**Voiceover:**',
-      `"${intro}"`,
-      '',
-      '### [0:15-0:35] THE TURNING POINT',
-      `**Visual:** ${char}close-up reaction shot in a moody environment, tense atmosphere`,
-      '**Voiceover:**',
-      `"${middle}"`,
-      '',
-      '### [0:35-0:50] RESOLUTION',
-      `**Visual:** ${char}uplifting wide shot at golden hour, warm light`,
-      '**Voiceover:**',
-      `"${outro}"`,
-    ].join('\n'),
-  };
+  // Generate sections based on target duration
+  const sections: string[] = [];
+  const sectionDuration = Math.max(30, Math.floor(input.targetSeconds / 4)); // ~4 sections
+  let currentTime = 0;
+
+  // Opening hook
+  sections.push(`# ${title}`, '');
+  sections.push(`### [${formatTime(currentTime)}-${formatTime(currentTime + sectionDuration)}] OPENING HOOK`);
+  sections.push(`**Visual:** ${char}dramatic wide shot introducing ${input.topic}, cinematic lighting`);
+  sections.push('**Voiceover:**');
+  sections.push(`"${intro}"`);
+  sections.push('');
+  currentTime += sectionDuration;
+
+  // Build middle sections based on target duration
+  const middleSections = Math.max(2, Math.floor(targetMinutes * 2)); // ~2 sections per minute
+  for (let i = 1; i <= middleSections; i++) {
+    const sectionEnd = Math.min(input.targetSeconds - 30, currentTime + sectionDuration);
+    if (currentTime >= sectionEnd) break;
+
+    const sectionTitles = [
+      'THE JOURNEY BEGINS',
+      'CHALLENGES & STRUGGLES',
+      'THE TURNING POINT',
+      'DEEPER DISCOVERY',
+      'CLIMAX APPROACHES',
+      'RESOLUTION',
+    ];
+
+    sections.push(`### [${formatTime(currentTime)}-${formatTime(sectionEnd)}] ${sectionTitles[i - 1] || `PART ${i}`}`);
+    sections.push(`**Visual:** ${char}cinematic scene showing progression of ${input.topic}, detailed environment`);
+    sections.push('**Voiceover:**');
+    sections.push(`"${middle}"`);
+    sections.push('');
+    currentTime = sectionEnd;
+  }
+
+  // Outro
+  sections.push(`### [${formatTime(currentTime)}-${formatTime(input.targetSeconds)}] CONCLUSION`);
+  sections.push(`**Visual:** ${char}uplifting wide shot at golden hour, warm light`);
+  sections.push('**Voiceover:**');
+  sections.push(`"${outro}"`);
+
+  return { title, script: sections.join('\n') };
+}
+
+function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export interface ScriptGeneratorOptions {

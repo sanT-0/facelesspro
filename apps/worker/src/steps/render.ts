@@ -181,7 +181,11 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
           cause: request.error,
         });
       }
-      options = request.data.render;
+      const renderFlag = request.data.render;
+      if (renderFlag === false) {
+        throw new StepFailure('internal', 'render step received render=false, should not have been enqueued');
+      }
+      options = renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' };
       size = request.data.size;
       musicRequest = request.data.music;
     } else if (kind === 'ai-video') {
@@ -191,7 +195,11 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
           cause: request.error,
         });
       }
-      options = request.data.render;
+      const renderFlag = request.data.render;
+      if (renderFlag === false) {
+        throw new StepFailure('internal', 'render step received render=false, should not have been enqueued');
+      }
+      options = renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' };
       size = request.data.size;
       musicRequest = request.data.music;
     } else if (kind === 'quiz') {
@@ -203,7 +211,11 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
           cause: request.error,
         });
       }
-      options = request.data.render;
+      const renderFlag = request.data.render;
+      if (renderFlag === false) {
+        throw new StepFailure('internal', 'render step received render=false, should not have been enqueued');
+      }
+      options = renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' };
       size = request.data.size;
       quizItems = request.data.items;
       quizAnswerTemplate = request.data.answerTemplate ?? '{{answer}}';
@@ -228,7 +240,11 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
           cause: request.error,
         });
       }
-      options = request.data.render;
+      const renderFlag = request.data.render;
+      if (renderFlag === false) {
+        throw new StepFailure('internal', 'render step received render=false, should not have been enqueued');
+      }
+      options = renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' };
       size = 'portrait';
       // Load background video asset if provided
       backgroundAssetId = request.data.backgroundVideoId;
@@ -243,7 +259,11 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
           cause: request.error,
         });
       }
-      options = request.data.render;
+      const renderFlag = request.data.render;
+      if (renderFlag === false) {
+        throw new StepFailure('internal', 'render step received render=false, should not have been enqueued');
+      }
+      options = renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' };
       size = 'portrait';
       // Load background video asset if provided
       backgroundAssetId = request.data.backgroundVideoId;

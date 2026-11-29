@@ -160,6 +160,14 @@ before every video.
 | POST | `/v1/videos/:id/captions/preview` | regroup the stored word timings with `{templateId?, spec?}` → the same versioned JSON document; no write, no charge |
 | POST | `/v1/videos/:id/captions` | save a caption style and rebuild the track + MP4; completed captioned V3 only |
 | POST | `/v1/videos/:id/retry` | re-enqueue the step recorded on a `failed` video; `409` unless `failed`; no charge of its own |
+| **POST** | **`/v1/videos/:id/timeline`** | **save OTIO timeline edits from editor** — validates OTIO schema, updates `video.timeline` JSONB |
+| **GET** | **`/v1/videos/:id/timeline`** | **fetch OTIO timeline for editor** — returns the stored OTIO JSONB |
+| POST | `/v1/videos/:id/scenes/:idx/redraw` | redraw one scene with an optional prompt nudge |
+| POST | `/v1/videos/:id/narration` | re-narrate changed scenes only |
+| GET | `/v1/videos/:id/captions` | `srt`, `vtt`, `ass`, `json` |
+| POST | `/v1/videos/:id/captions/preview` | regroup the stored word timings with `{templateId?, spec?}` → the same versioned JSON document; no write, no charge |
+| POST | `/v1/videos/:id/captions` | save a caption style and rebuild the track + MP4; completed captioned V3 only |
+| POST | `/v1/videos/:id/retry` | re-enqueue the step recorded on a `failed` video; `409` unless `failed`; no charge of its own |
 | POST | `/v1/art-styles` | upload reference video (multipart) → ffprobe validation (≥30s, has audio, ≤10min), stores file, inserts `art_style` row `status='building'`, returns `202 {id, status, createdAt}`. Build job enqueued asynchronously. |
 | GET | `/v1/art-styles/:id/export` | portable style JSON `{version: 1, name, formats[], profile}` — the full `StyleProfile`, no ids/keys/timestamps; `409 conflict` while building, `404 not_found`, `400 invalid_request` (`field: "id"`), `500 internal` if the stored profile fails validation |
 | POST | `/v1/voices/import` | consent-gated voice import |
@@ -241,6 +249,34 @@ edited script that no longer fits the stored request is also `400 invalid_reques
 `field: "scenes"`. Unknown video or scene index → `404 not_found`; non-UUID id / empty list /
 duplicate index / blank or over-long text / unknown key → `400 invalid_request` with `field`. The
 worker charges TTS units for the changed scenes only; unchanged scenes are media-cache hits.
+
+### 2.4c Editor: Timeline `[+]`
+
+| Method | Path | Body / Returns |
+|---|---|---|
+| GET | `/v1/videos/:id/timeline` | Returns the stored OTIO timeline (`video.timeline` JSONB) for the editor |
+| POST | `/v1/videos/:id/timeline` | `{timeline: <OTIO JSON>}` → validates OTIO schema, updates `video.timeline` JSONB, returns `200 {ok: true}` |
+
+**GET `/v1/videos/:id/timeline`**
+- Returns the OTIO timeline document stored in `video.timeline`
+- If no timeline exists (legacy video), returns `404 {error: {code: "not_found", message: "timeline not available"}}`
+- Used by the editor to load the timeline on startup
+
+**POST `/v1/videos/:id/timeline`**
+- Accepts `{timeline: <OTIO JSON>}` — full OTIO Timeline document
+- Validates against OTIO schema (`Timeline.1`); rejects unknown keys, invalid track kinds, non-contiguous source ranges
+- Requires `completed` video (any status with completed pipeline); `409 conflict` for `processing`/`rendering`/`failed`
+- Updates `video.timeline` JSONB in a single transaction
+- Returns `200 {ok: true}` on success
+- The editor calls this on every save (debounced)
+
+**OTIO Validation Rules:**
+- `OTIO_SCHEMA` must be `Timeline.1`
+- Exactly one track of `kind: "Video"` with children having `media_reference.external_url`
+- Exactly one track of `kind: "Audio"` with narration reference
+- Optional track of `kind: "Subtitle"` for captions
+- All `source_range` values must be contiguous and sum to `duration`
+- All `media_reference.external_url` must be valid storage keys under the video's workspace
 
 ### 2.5 API keys
 

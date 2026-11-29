@@ -82,13 +82,17 @@ export const voiceStyleV2Schema = z.strictObject({
   style: z.number().min(0).max(100).default(50),
 });
 
-/** `{}` means "render with the defaults", so every field has one. */
+/** `{}` means "render with the defaults"; `false` means "don't auto-render, stop after captions". */
 export const renderOptionsSchema = z.strictObject({
   resolution: resolutionSchema.default(1080),
   frameRate: frameRateSchema.default(30),
   format: renderFormatSchema.default('standard'),
 });
 export type RenderOptions = z.infer<typeof renderOptionsSchema>;
+
+/** `false` means "don't auto-render, stop after captions and return editorUrl". */
+export const renderFlagSchema = z.union([renderOptionsSchema, z.literal(false)]);
+export type RenderFlag = z.infer<typeof renderFlagSchema>;
 
 /** `POST /v1/videos/:id/render` body. */
 export const renderRequestSchema = z.strictObject({
@@ -190,7 +194,7 @@ const v3Base = {
   captionTemplateId: captionTemplateIdSchema.optional(),
   /** Per-video overrides merged over the chosen template's spec. */
   captionSpec: captionSpecSchema.optional(),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   /** Optional music bed mixed under the narration (docs/01 §7). */
   music: musicSchema.optional(),
   /** Optional character reference image/description locked across all scenes. */
@@ -275,7 +279,7 @@ export const createAiVideoRequestSchema = z.strictObject({
   transition: transitionSchema.default('smooth'),
   voiceId: voiceIdSchema.optional(),
   voiceStyle: voiceStyleV2Schema.default(VOICE_STYLE_V2),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   /** Optional music bed mixed under the narration (docs/01 §7). */
   music: musicSchema.optional(),
   /** Optional character reference image/description locked across all scenes. */
@@ -342,7 +346,7 @@ export const createQuizVideoRequestSchema = z.strictObject({
   generateQuestionImage: z.boolean().default(false),
   imageStyle: quizImageStyleSchema.optional(),
   size: sizeSchema.default('landscape'),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
 });
 export type CreateQuizVideoRequest = z.input<typeof createQuizVideoRequestSchema>;
@@ -404,7 +408,7 @@ export const createFakeTextVideoRequestSchema = z
     conversations: z.array(fakeTextConversationSchema).min(1),
     backgroundVideoId: z.string().min(1).optional(),
     backgroundVideoStartFrom: z.number().min(0).optional(),
-    render: renderOptionsSchema.optional(),
+    render: renderFlagSchema.optional(),
     webhookUrl: webhookUrlSchema.optional(),
   })
   .superRefine((value, ctx) => {
@@ -438,7 +442,7 @@ export const createRobloxVideoRequestSchema = z.strictObject({
   autoAddEmoji: z.boolean().default(true),
   backgroundVideoId: z.string().min(1).optional(),
   backgroundVideoStartFrom: z.number().min(0).optional(),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
 });
 export type CreateRobloxVideoRequest = z.input<
@@ -458,7 +462,7 @@ export type CreateRobloxVideoRequestParsed = z.output<
  */
 export const captionVideoMetaSchema = z.strictObject({
   templateId: captionTemplateIdSchema.optional(),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
 });
 export type CaptionVideoMeta = z.output<typeof captionVideoMetaSchema>;
@@ -484,7 +488,7 @@ export const createCommentaryVideoRequestSchema = z.strictObject({
   voiceStyle: voiceStyleSchema.default(VOICE_STYLE_V3),
   captions: z.boolean().default(true),
   captionTemplateId: captionTemplateIdSchema.optional(),
-  render: renderOptionsSchema.optional(),
+  render: renderFlagSchema.optional(),
   webhookUrl: webhookUrlSchema.optional(),
 });
 export type CreateCommentaryVideoRequest = z.input<

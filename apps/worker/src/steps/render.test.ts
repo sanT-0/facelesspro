@@ -497,7 +497,28 @@ describe('createCreateRenderWork', () => {
     expect(inputs[0]?.captions).toBeUndefined();
   });
 
-  it('refuses to render when the stored request never asked for a render', async () => {
+  it('refuses to render when render is explicitly false', async () => {
+    const { work } = deps();
+    const row = video();
+    const withFalseRender = {
+      ...row,
+      request: {
+        kind: 'ai-video-v3' as const,
+        body: createAiVideoV3RequestSchema.parse({
+          artStyleId: STYLE_ID,
+          script: SCRIPT,
+          captions: true,
+          render: false,
+        }),
+      },
+    };
+    const { context, transactionCalls } = harness(withFalseRender);
+
+    await expect(work(context)).rejects.toMatchObject({ code: 'internal' });
+    expect(transactionCalls).toHaveLength(0);
+  });
+
+  it('defaults to standard render when render field is omitted', async () => {
     const { work } = deps();
     const row = video();
     const withoutRender = {
@@ -513,8 +534,9 @@ describe('createCreateRenderWork', () => {
     };
     const { context, transactionCalls } = harness(withoutRender);
 
-    await expect(work(context)).rejects.toMatchObject({ code: 'internal' });
-    expect(transactionCalls).toHaveLength(0);
+    // Should not reject - defaults to standard render
+    await expect(work(context)).resolves.toBeUndefined();
+    expect(transactionCalls.length).toBeGreaterThan(0);
   });
 
   it.each([

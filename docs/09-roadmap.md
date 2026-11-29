@@ -522,6 +522,36 @@ reproduced by `scripts/e2e-video.ts`, output in `.data/artifacts/p5-gate/`.
 
 ---
 
+## P5.5 — Video Editor Workflow (NEW)
+
+Goal: staged pipeline (auto-scenes/vocal/video/captions → editor → manual render), real timeline editor with video clips, OTIO timeline.
+
+- [ ] **Staged pipeline flag** — `POST /v1/ai-videos-v3` accepts `render: false` (default `true`). When `false`, pipeline stops after `create-captions`, video reaches `status=completed`, `step=null`, `render: true`, returns `editorUrl`.
+- [ ] **`create-videos` step** — replaces `create-images` when `VIDEO` env is set.
+  - New `VideoPort` in `apps/worker/src/ports/video.ts` (mirrors `ImagePort`).
+  - Adapters: `video/luma` (Luma Dream Machine API), `video/pollinations` (Pollinations video), `video/procedural` (Ken Burns fallback).
+  - Chain: `VIDEO=luma,pollinations,procedural-video` in `apps/worker/src/video/chain.ts` + `factory.ts`.
+  - Output: MP4 clips per scene, stored as `kind: 'video'` assets, OTIO timeline updated.
+- [ ] **OTIO Timeline** — `packages/contracts/src/timeline.ts` with OTIO schema (`Timeline.1`), `video.timeline` JSONB column (migration).
+  - `create-videos` writes OTIO timeline to `video.timeline` (video track + audio track + subtitle track).
+  - `render` step reads OTIO timeline (fallback to scene rows for legacy).
+- [ ] **Editor Timeline Endpoints** — `GET/POST /v1/videos/:id/timeline` (docs/07 §2.4c).
+  - `GET` returns OTIO JSONB for editor load.
+  - `POST` validates OTIO schema, updates `video.timeline` JSONB.
+- [ ] **Remotion Editor** — `apps/web/remotion-editor/` (React + Remotion).
+  - Multi-track timeline: Video, Audio, Captions, Music.
+  - Frame-accurate preview (Remotion Player at 30/60fps).
+  - Drag trim, reorder, replace clip (prompt regenerate).
+  - Caption edit (text, timing, style).
+  - Save → `POST /v1/videos/:id/timeline`.
+- [ ] **Prompt Regenerate** — Right-click clip → "Regenerate" → prompt input → `create-videos` for that scene via `POST /v1/videos/:id/scenes/:idx/redraw` (extended to video).
+- [ ] **Export Render** — `POST /v1/videos/:id/render` reads OTIO timeline, composes video clips.
+- [ ] **Staged Create Flag** — `render: false` in `POST /v1/ai-videos-v3` body.
+
+**Gate:** create video with `render: false` → editor loads OTIO → trim clip → save → render → MP4 plays.
+
+---
+
 ## P6 — API v1, keys, credits, webhooks
 
 - [x] API key create/list/revoke (hash at rest, show once).

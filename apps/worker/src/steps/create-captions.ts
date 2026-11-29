@@ -156,7 +156,7 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
     let templateId: number;
     let captionSpec: CaptionSpec | undefined;
     let size: Size;
-    let render: RenderOptions | undefined;
+    let render: RenderOptions | false | undefined;
 
     switch (kind) {
       case 'ai-video-v3': {
@@ -171,7 +171,9 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
         captionSpec = request.data.captionSpec;
         size = request.data.size;
         // Default to standard render if not explicitly provided (artwork-first opt-out)
-        render = request.data.render ?? { resolution: 1080, frameRate: 30, format: 'standard' };
+        // render: false means don't auto-render, stop after captions
+        const renderFlag = request.data.render;
+        render = renderFlag === false ? false : (renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' });
         break;
       }
       case 'roblox': {
@@ -190,8 +192,8 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
           emoji: request.data.autoAddEmoji,
         };
         size = 'portrait';
-        // Default to standard render if not explicitly provided
-        render = request.data.render ?? { resolution: 1080, frameRate: 30, format: 'standard' };
+        const renderFlag = request.data.render;
+        render = renderFlag === false ? false : (renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' });
         break;
       }
       case 'quiz': {
@@ -208,8 +210,8 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
         templateId = DEFAULT_CAPTION_TEMPLATE_ID;
         captionSpec = undefined;
         size = request.data.size;
-        // Default to standard render if not explicitly provided
-        render = request.data.render ?? { resolution: 1080, frameRate: 30, format: 'standard' };
+        const renderFlag = request.data.render;
+        render = renderFlag === false ? false : (renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' });
         break;
       }
       case 'fake-text': {
@@ -226,8 +228,8 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
         templateId = DEFAULT_CAPTION_TEMPLATE_ID;
         captionSpec = undefined;
         size = 'portrait';
-        // Default to standard render if not explicitly provided
-        render = request.data.render ?? { resolution: 1080, frameRate: 30, format: 'standard' };
+        const renderFlag = request.data.render;
+        render = renderFlag === false ? false : (renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' });
         break;
       }
       default: {
@@ -243,8 +245,8 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
         templateId = DEFAULT_CAPTION_TEMPLATE_ID;
         captionSpec = undefined;
         size = request.data.size;
-        // Default to standard render if not explicitly provided
-        render = request.data.render ?? { resolution: 1080, frameRate: 30, format: 'standard' };
+        const renderFlag = request.data.render;
+        render = renderFlag === false ? false : (renderFlag ?? { resolution: 1080, frameRate: 30, format: 'standard' });
         break;
       }
     }
@@ -342,7 +344,7 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
           .where(eq(videoTable.id, ctx.videoId));
       }
 
-      if (render === undefined) {
+      if (render === undefined || render === false) {
         await complete(tx, ctx.videoId);
       } else {
         await tx.advance();

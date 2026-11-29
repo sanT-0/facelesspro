@@ -6,7 +6,7 @@
  */
 
 import type { PlanDef } from './plans';
-import type { RenderOptions } from './requests';
+import type { RenderFlag } from './requests';
 
 /** Possible limit violation kinds. */
 export type LimitViolationKind =
@@ -50,7 +50,7 @@ export function estimateMinutes(request: {
     readonly voiceoverUrl?: string;
     readonly items?: unknown[];
     readonly conversations?: unknown[];
-    readonly render?: RenderOptions;
+    readonly render?: RenderFlag;
   };
 }): number {
   // AI Video V3 / AI Video: script or voiceover

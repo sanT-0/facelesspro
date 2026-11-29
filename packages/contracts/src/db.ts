@@ -254,6 +254,7 @@ export const sceneRowSchema = z.strictObject({
   idx: z.int().min(0),
   text: z.string(),
   image_asset_id: idSchema.nullish(),
+  video_asset_id: idSchema.nullish(),
   motion: jsonb,
   start_ms: z.int().min(0),
   end_ms: z.int().min(0),

@@ -18,6 +18,7 @@ export * from './responses';
 export * from './media';
 export * from './planner';
 export * from './plans';
+export * from './timeline';
 export * from './webhooks';
 export * from './health';
 export * from './db';

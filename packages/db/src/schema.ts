@@ -292,6 +292,9 @@ export const scene = pgTable(
     image_asset_id: uuid('image_asset_id').references(() => asset.id, {
       onDelete: 'set null',
     }),
+    video_asset_id: uuid('video_asset_id').references(() => asset.id, {
+      onDelete: 'set null',
+    }),
     motion: jsonb('motion')
       .$type<Record<string, unknown>>()
       .notNull()
