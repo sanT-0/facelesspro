@@ -526,7 +526,7 @@ reproduced by `scripts/e2e-video.ts`, output in `.data/artifacts/p5-gate/`.
 
 Goal: staged pipeline (auto-scenes/vocal/video/captions → editor → manual render), real timeline editor with video clips, OTIO timeline.
 
-- [ ] **Staged pipeline flag** — `POST /v1/ai-videos-v3` accepts `render: false` (default `true`). When `false`, pipeline stops after `create-captions`, video reaches `status=completed`, `step=null`, `render: true`, returns `editorUrl`.
+- [x] **Staged pipeline flag** — `POST /v1/ai-videos-v3` accepts `render: false` (default `true`). When `false`, pipeline stops after `create-captions`, video reaches `status=completed`, `step=null`, `render: true`, returns `editorUrl`.
 - [ ] **`create-videos` step** — replaces `create-images` when `VIDEO` env is set.
   - New `VideoPort` in `apps/worker/src/ports/video.ts` (mirrors `ImagePort`).
   - Adapters: `video/luma` (Luma Dream Machine API), `video/pollinations` (Pollinations video), `video/procedural` (Ken Burns fallback).
@@ -546,7 +546,7 @@ Goal: staged pipeline (auto-scenes/vocal/video/captions → editor → manual re
   - Save → `POST /v1/videos/:id/timeline`.
 - [ ] **Prompt Regenerate** — Right-click clip → "Regenerate" → prompt input → `create-videos` for that scene via `POST /v1/videos/:id/scenes/:idx/redraw` (extended to video).
 - [ ] **Export Render** — `POST /v1/videos/:id/render` reads OTIO timeline, composes video clips.
-- [ ] **Staged Create Flag** — `render: false` in `POST /v1/ai-videos-v3` body.
+- [x] **Staged Create Flag** — `render: false` in `POST /v1/ai-videos-v3` body.
 
 **Gate:** create video with `render: false` → editor loads OTIO → trim clip → save → render → MP4 plays.
 

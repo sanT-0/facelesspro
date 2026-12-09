@@ -81,6 +81,7 @@ export const VIDEO_STATUS = [
   'rendering',
   'completed',
   'failed',
+  'cancelled',
 ] as const;
 export const videoStatusSchema = z.enum(VIDEO_STATUS);
 export type VideoStatus = z.infer<typeof videoStatusSchema>;

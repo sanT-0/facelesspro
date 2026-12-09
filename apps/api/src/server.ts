@@ -65,6 +65,7 @@ import type { ArtStyleSubmission } from './art-styles';
 import { createRateLimiter, rateLimitOptionsFromEnv } from './rate-limit';
 import type { SubmitVideo } from './video-submit';
 import {
+  createQueueCancel,
   createQueueRecaption,
   createQueueRedraw,
   createQueueRender,
@@ -301,6 +302,7 @@ async function main(): Promise<void> {
       removeMember(db, workspaceId, requesterId, targetUserId),
     queueRender: createQueueRender(pool, producer),
     queueRetry: createQueueRetry(pool, producer),
+    queueCancel: createQueueCancel(pool, producer),
     queueRedraw: createQueueRedraw(pool, producer),
     queueRevocal: createQueueRevocal(pool, producer),
     queueRecaption: createQueueRecaption(pool, producer),

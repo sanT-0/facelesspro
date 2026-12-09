@@ -65,6 +65,7 @@ function appWith(submitVideo: SubmitVideo = async (input) => storedRow(input)) {
       readVideoWordTimings: async () => null,
       queueRender: async () => ({ kind: 'not_found' as const }),
       queueRetry: async () => ({ kind: 'not_found' as const }),
+      queueCancel: async () => ({ kind: 'not_found' as const }),
       queueRedraw: async () => ({ kind: 'not_found' as const }),
       queueRevocal: async () => ({ kind: 'not_found' as const }),
       queueRecaption: async () => ({ kind: 'not_found' as const }),
@@ -139,7 +140,7 @@ describe('POST /v1/ai-videos', () => {
       createVideoResponseSchema.parse({
         id: VIDEO_ID,
         status: 'processing',
-        render: false,
+        render: true,
         createdAt: '2026-11-17T09:00:00.000Z',
         editorUrl: `${BASE}/editor?id=${VIDEO_ID}`,
       }),

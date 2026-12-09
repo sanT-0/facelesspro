@@ -25,8 +25,9 @@ import asyncio
 import html
 from typing import Any
 
+from .directives import speakable_text
 from .models import WordTiming
-from .tts import Synthesis, TTSError
+from .tts import Synthesis, TTSError, normalise_words
 
 TICKS_PER_MS = 10_000
 
@@ -67,6 +68,8 @@ class AzureTTSEngine:
         *,
         pitch_percent: int | None = None,
     ) -> Synthesis:
+        # Azure does not read `[excited]`/`[break]`; a tag must never be spoken.
+        text = speakable_text(text, keep_cues=False)
         # The SDK is synchronous; one thread per run keeps the FastAPI event loop
         # free while the websocket is open.
         return await asyncio.to_thread(
@@ -127,7 +130,7 @@ class AzureTTSEngine:
         if not audio:
             raise TTSError(f"no audio returned for voice {voice}")
 
-        normalised = _normalise_words(words)
+        normalised = normalise_words(words)
         if not normalised:
             raise TTSError(f"no word boundaries returned for voice {voice}")
 
@@ -145,18 +148,6 @@ def _ticks_to_ms(ticks: object) -> int:
     except (TypeError, ValueError):
         return 0
     return max(0, (value + TICKS_PER_MS // 2) // TICKS_PER_MS)
-
-
-def _normalise_words(words: list[WordTiming]) -> list[WordTiming]:
-    """Keep the provider order, but guarantee non-overlapping, valid spans."""
-    normalised: list[WordTiming] = []
-    previous_end = 0
-    for word in words:
-        start = max(word.start_ms, previous_end)
-        end = max(word.end_ms, start)
-        normalised.append(WordTiming(text=word.text, start_ms=start, end_ms=end))
-        previous_end = end
-    return normalised
 
 
 def _ssml(text: str, voice: str, pitch_percent: int | None) -> str:

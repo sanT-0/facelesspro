@@ -338,6 +338,58 @@ export async function beginRetry(
   return { kind: 'queued', video: videoRowSchema.parse(next), step };
 }
 
+export interface BeginCancelInput {
+  readonly workspaceId: string;
+  readonly videoId: string;
+}
+
+export type BeginCancelResult =
+  /** Video marked cancelled; no job enqueued. */
+  | { readonly kind: 'queued'; readonly video: VideoRow }
+  | { readonly kind: 'not_found' }
+  /** Only a `processing` or `rendering` video can be cancelled. */
+  | { readonly kind: 'conflict'; readonly status: VideoStatus };
+
+/**
+ * Cancel an in-progress video.
+ *
+ * Only `processing` or `rendering` videos can be cancelled. The transition
+ * writes `status = 'cancelled'`, clears `step`, and does not enqueue any job.
+ * The worker will skip a cancelled video because its status is terminal.
+ *
+ * Must run inside a transaction if the caller wants atomicity with other writes.
+ */
+export async function beginCancel(
+  db: Database,
+  input: BeginCancelInput,
+): Promise<BeginCancelResult> {
+  const rows = await db
+    .select()
+    .from(video)
+    .where(and(eq(video.id, input.videoId), eq(video.workspace_id, input.workspaceId)))
+    .for('update');
+  const row = rows[0];
+  if (row === undefined) return { kind: 'not_found' };
+  if (row.status !== 'processing' && row.status !== 'rendering') {
+    return { kind: 'conflict', status: row.status };
+  }
+
+  const updated = await db
+    .update(video)
+    .set({
+      status: 'cancelled',
+      step: null,
+      error: null,
+      updated_at: sql`now()`,
+    })
+    .where(and(eq(video.id, input.videoId), eq(video.workspace_id, input.workspaceId)))
+    .returning();
+
+  const next = updated[0];
+  if (next === undefined) throw new Error('cancel transition returned no row');
+  return { kind: 'queued', video: videoRowSchema.parse(next) };
+}
+
 export interface BeginRedrawInput {
   readonly workspaceId: string;
   readonly videoId: string;

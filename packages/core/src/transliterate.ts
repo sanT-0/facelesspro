@@ -21,6 +21,7 @@
  */
 
 import rawData from '../data/tanglish-ta.json' with { type: 'json' };
+import { DIRECTIVE_PATTERN } from './directives';
 import { normalizeWord } from './lexicon';
 import { segmentWithOverrides } from './overrides';
 import type { OverrideSpan, SegmentOptions, TextRun } from './types';
@@ -279,9 +280,13 @@ export function transliterateText(
   text: string,
   dict: TransliterationDict = DEFAULT_TRANSLITERATION,
 ): string {
-  return text.replace(
-    /[A-Za-z\u00c0-\u024f]+/gu,
-    (word) => transliterateWord(word, dict),
+  // A voice directive is an instruction, not a word: `[excited]` must reach the
+  // engine as written, never as `[எxசிடெட்]`. The directive alternative comes
+  // first so it consumes the tag whole before the Latin-word alternative can
+  // see the word inside it.
+  const token = new RegExp(`(${DIRECTIVE_PATTERN.source})|[A-Za-z\\u00c0-\\u024f]+`, 'gu');
+  return text.replace(token, (whole: string, directive: string | undefined) =>
+    directive === undefined ? transliterateWord(whole, dict) : directive,
   );
 }
 

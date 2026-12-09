@@ -6,6 +6,7 @@
  */
 
 import { DEFAULT_LEXICON, isTanglishWord } from './lexicon';
+import { DIRECTIVE_PATTERN } from './directives';
 import type {
   Lang,
   Lexicon,
@@ -56,25 +57,55 @@ function tokenize(input: string): Token[] {
   let bufferStart = 0;
   let index = 0;
 
-  for (const ch of input) {
+  // A voice directive (`[excited]`, `[break]`) is punctuation, not a word.
+  // Emitting it as one separator token keeps `excited` from being classified
+  // as English inside a Tamil sentence — otherwise the tag alone would split
+  // the run in three and reset the prosody twice.
+  const directiveEnds = new Map<number, number>();
+  for (const match of input.matchAll(new RegExp(DIRECTIVE_PATTERN.source, 'gu'))) {
+    directiveEnds.set(match.index, match.index + match[0]!.length);
+  }
+
+  const flush = (end: number): void => {
+    if (buffer.length > 0 && bufferKind !== null) {
+      tokens.push({ text: buffer, kind: bufferKind, start: bufferStart, end });
+    }
+    buffer = '';
+    bufferKind = null;
+  };
+
+  while (index < input.length) {
+    const directiveEnd = directiveEnds.get(index);
+    if (directiveEnd !== undefined) {
+      flush(index);
+      tokens.push({
+        text: input.slice(index, directiveEnd),
+        kind: 'sep',
+        start: index,
+        end: directiveEnd,
+      });
+      index = directiveEnd;
+      bufferStart = index;
+      continue;
+    }
+
+    const codePoint = input.codePointAt(index);
+    if (codePoint === undefined) break;
+    const ch = String.fromCodePoint(codePoint);
     const kind: Token['kind'] = isWordChar(ch) ? 'word' : 'sep';
     if (bufferKind === kind) {
       buffer += ch;
       index += ch.length;
       continue;
     }
-    if (buffer.length > 0 && bufferKind !== null) {
-      tokens.push({ text: buffer, kind: bufferKind, start: bufferStart, end: index });
-    }
+    flush(index);
     buffer = ch;
     bufferKind = kind;
     bufferStart = index;
     index += ch.length;
   }
 
-  if (buffer.length > 0 && bufferKind !== null) {
-    tokens.push({ text: buffer, kind: bufferKind, start: bufferStart, end: index });
-  }
+  flush(index);
   return tokens;
 }
 

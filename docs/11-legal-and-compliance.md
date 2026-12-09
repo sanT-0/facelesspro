@@ -95,6 +95,7 @@ Rules I follow:
 | **Noto Emoji** | SIL OFL 1.1 | bundled for opt-in caption emoji; include its OFL text in `THIRD_PARTY_NOTICES.md` |
 | **edge-tts** | Python client; talks to Microsoft's consumer Read Aloud endpoint — **not a public API** | Dev/self-host only. **Launch blocker for public deployment.** Personal use is fine. Azure Speech is the licensed production replacement (same `ta-IN-*` voice ids, `WordBoundary` timings). |
 | **Azure Speech** | Proprietary Python SDK (`azure-cognitiveservices-speech`, "Other/Proprietary License") + paid cloud service | ✅ Licensed production path. Records SDK + service in `THIRD_PARTY_NOTICES.md`. Public deployments **must** set `TTS_REQUIRE_LICENSED=1` and provide `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION`. |
+| **Fish Audio** | Hosted commercial service (no SDK dependency — the adapter uses the standard library) | ✅ Licensed production path. Records the service in `THIRD_PARTY_NOTICES.md`. Public deployments set `TTS_REQUIRE_LICENSED=1` and provide `FISH_API_KEY`. Fish's own terms govern its voice models: **only use a voice model you have the right to use** (your own upload, or a model the service offers for use). Cloning a voice without documented consent stays prohibited (see §3). |
 | **IndicF5 / AI4Bharat models** | check the model card for the exact revision we pin | record revision + licence text; do not assume |
 | **Piper** | MIT (engine); per-voice licences vary | audit each `ta_IN` voice |
 | **faster-whisper / Whisper weights** | MIT (code), weights licence per model card | fine, keep notice |
@@ -118,6 +119,10 @@ dependency with name, version/revision, licence, URL, and where it is used.
   comedy/deception.
 - Tamil/English preset voices from edge-tts are synthetic presets, not real people — but the
   endpoint's terms still apply.
+- **Fish Audio voice models are the user's responsibility.** `FISH_REFERENCE_ID` /
+  `FISH_VOICE_MAP` must point at a model the account may use: a voice the user uploaded and
+  consented to, or a model Fish offers for use. With neither set, Fish speaks with its own
+  default voice. The adapter never downloads or bundles a Fish voice model.
 - Store the voice plan (`voice_plan` jsonb) so any narration is reproducible and auditable.
 
 ---

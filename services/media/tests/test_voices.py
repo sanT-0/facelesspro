@@ -30,10 +30,15 @@ EDGE_VOICE_IDS = {
     "ta-IN-ValluvarNeural",
     "ta-LK-SaranyaNeural",
     "ta-LK-KumarNeural",
+    "ta-MY-SuryaNeural",
+    "ta-MY-KaniNeural",
+    "ta-SG-AnbuNeural",
+    "ta-SG-VenbaNeural",
     "en-IN-NeerjaNeural",
     "en-IN-PrabhatNeural",
     "en-US-AvaMultilingualNeural",
     "en-US-AndrewMultilingualNeural",
+    "en-US-BrianMultilingualNeural",
     "en-US-EmmaMultilingualNeural",
     "de-DE-SeraphinaMultilingualNeural",
     "fr-FR-VivienneMultilingualNeural",
@@ -42,13 +47,16 @@ EDGE_VOICE_IDS = {
 
 PAIR_IDS = {
     "valluvar",
-    "pallavi",
     "andrew",
-    "ava",
+    "brian",
+    "kishore",
+    "surya",
+    "anbu",
     "emma",
     "seraphina",
     "vivienne",
     "thalita",
+    "ava",
     "indicf5-ta",
     "piper-offline",
 }
@@ -107,29 +115,24 @@ def test_a_pair_never_switches_speaker_mid_sentence() -> None:
 
 
 def test_default_pair_is_one_male_speaker() -> None:
-    assert DEFAULT_PAIR_ID == "valluvar"
+    assert DEFAULT_PAIR_ID == "andrew"
     pair = resolve_pair()
-    assert pair == resolve_pair(None) == get_pair("valluvar")
-    assert pair.ta == pair.en == "ta-IN-ValluvarNeural"
+    assert pair == resolve_pair(None) == get_pair("andrew")
+    assert pair.ta == pair.en == "en-US-AndrewMultilingualNeural"
     assert get_voice(pair.ta).gender == "male"
 
 
-def test_pallavi_is_the_approved_female_speaker() -> None:
-    """Chosen by ear on 2026-10-27, from the *fresh* sentence, not the gate clips.
+def test_the_withdrawn_pallavi_pair_is_gone_but_its_voice_stays() -> None:
+    """The `pallavi` pair was withdrawn from the catalogue on 2026-11-29.
 
-    Emma/Ava were rejected on this text after passing the six fixed clips, and
-    Seraphina/Vivienne/Thalita passed but are not native Tamil. Pallavi won on the
-    product rule: Tamil is the channel's primary language, so the narrator's Tamil
-    is a first language, and her English carries an Indian accent like Valluvar's.
+    Withdrawing a pair must not delete the voice: `ta-IN-PallaviNeural` is
+    still a catalogue entry, so a later decision can pair it again without
+    re-adding a voice that was never removed.
     """
-    pair = get_pair("pallavi")
-    assert pair.ta == pair.en == "ta-IN-PallaviNeural"
-    voice = get_voice(pair.ta)
-    assert voice.gender == "female"
-    assert voice.locale == "ta-IN"
-    assert voice.mixes_english
-    validate_pair(pair)
-    assert voice_for_lang(pair, "ta") == voice_for_lang(pair, "en") == pair.ta
+    assert "pallavi" not in PAIRS
+    with pytest.raises(UnknownPairError):
+        get_pair("pallavi")
+    assert get_voice("ta-IN-PallaviNeural").gender == "female"
 
 
 def test_a_rejected_female_voice_stays_available() -> None:
@@ -139,26 +142,27 @@ def test_a_rejected_female_voice_stays_available() -> None:
     assert get_pair("ava").ta == "en-US-AvaMultilingualNeural"
 
 
-def test_the_two_defaults_are_native_tamil_and_one_speaker() -> None:
-    # The pair the product actually ships with, in both genders.
-    male = get_pair("valluvar")
-    female = get_pair("pallavi")
-    assert (male.ta, male.en) == ("ta-IN-ValluvarNeural", "ta-IN-ValluvarNeural")
-    assert (female.ta, female.en) == ("ta-IN-PallaviNeural", "ta-IN-PallaviNeural")
-    for pair in (male, female):
-        assert get_voice(pair.ta).locale == "ta-IN", pair.id
-        assert get_voice(pair.ta).mixes_english, pair.id
-        validate_pair(pair)
+def test_the_default_pair_and_the_native_tamil_pair_are_one_speaker() -> None:
+    # The default is the multilingual male model; a native ta-IN narrator still
+    # ships as an option, and both read both languages as one person.
+    default = get_pair(DEFAULT_PAIR_ID)
+    assert default.ta == default.en
+    validate_pair(default)
+
+    native = get_pair("valluvar")
+    assert (native.ta, native.en) == ("ta-IN-ValluvarNeural", "ta-IN-ValluvarNeural")
+    assert get_voice(native.ta).locale == "ta-IN"
+    assert get_voice(native.ta).mixes_english
 
 
-def test_four_female_voices_are_selectable() -> None:
-    """Approved on fresh text 2026-10-27; `pallavi` is the default, not the only option.
+def test_the_female_voices_are_selectable() -> None:
+    """Approved on fresh text 2026-10-27; a channel picks, we do not impose.
 
-    The three multilingual women were each heard on the same sentence and accepted,
-    so they ship as options. Each is one speaker for both languages, which is the
-    only thing that keeps them legal pairs.
+    Seraphina, Vivienne and Thalita were each heard on the same sentence and
+    accepted, so they ship as options. Each is one speaker for both languages,
+    which is the only thing that keeps them legal pairs.
     """
-    for pid in ("pallavi", "seraphina", "vivienne", "thalita"):
+    for pid in ("emma", "seraphina", "vivienne", "thalita", "ava"):
         pair = get_pair(pid)
         voice = get_voice(pair.ta)
         assert voice.gender == "female", pid
@@ -203,10 +207,14 @@ def test_two_voices_are_rejected_when_one_voice_could_speak_both() -> None:
 
 
 def test_sri_lankan_voices_are_catalogued_but_unpaired() -> None:
-    # Pairing ta-LK with en-IN would put two accents in one mouth.
+    # Pairing ta-LK with en-IN would put two accents in one mouth. Kumar now
+    # ships as the `kishore` pair — one native ta-LK speaker for both
+    # languages — while Saranya stays catalogued but unpaired.
     paired = {voice for pair in PAIRS.values() for voice in (pair.ta, pair.en)}
     assert "ta-LK-SaranyaNeural" not in paired
-    assert "ta-LK-KumarNeural" not in paired
+    kishore = get_pair("kishore")
+    assert kishore.ta == kishore.en == "ta-LK-KumarNeural"
+    validate_pair(kishore)
 
 
 def test_unknown_pair_is_rejected() -> None:
@@ -281,13 +289,16 @@ def test_catalogue_is_json_ready() -> None:
 def test_documented_pairs_match_the_table_in_docs_05() -> None:
     expected = {
         "valluvar": ("ta-IN-ValluvarNeural", "ta-IN-ValluvarNeural"),
-        "pallavi": ("ta-IN-PallaviNeural", "ta-IN-PallaviNeural"),
         "andrew": ("en-US-AndrewMultilingualNeural", "en-US-AndrewMultilingualNeural"),
-        "ava": ("en-US-AvaMultilingualNeural", "en-US-AvaMultilingualNeural"),
+        "brian": ("en-US-BrianMultilingualNeural", "en-US-BrianMultilingualNeural"),
+        "kishore": ("ta-LK-KumarNeural", "ta-LK-KumarNeural"),
+        "surya": ("ta-MY-SuryaNeural", "en-US-BrianMultilingualNeural"),
+        "anbu": ("ta-SG-AnbuNeural", "en-US-BrianMultilingualNeural"),
         "emma": ("en-US-EmmaMultilingualNeural", "en-US-EmmaMultilingualNeural"),
         "seraphina": ("de-DE-SeraphinaMultilingualNeural", "de-DE-SeraphinaMultilingualNeural"),
         "vivienne": ("fr-FR-VivienneMultilingualNeural", "fr-FR-VivienneMultilingualNeural"),
         "thalita": ("pt-BR-ThalitaMultilingualNeural", "pt-BR-ThalitaMultilingualNeural"),
+        "ava": ("en-US-AvaMultilingualNeural", "en-US-AvaMultilingualNeural"),
         "indicf5-ta": ("indicf5-ta", "indicf5-ta"),
         "piper-offline": ("piper-ta", "piper-en"),
     }

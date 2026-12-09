@@ -2,7 +2,7 @@
  * Editor view — inspect a video project.
  *
  * Shows the scene list with script text and duration, a narration waveform with
- * a scrub playhead, the voice plan (which runs went to Tamil vs English), the
+ * a scrub playhead, the narration voice routing (which runs went to Tamil vs English), the
  * stored caption cues with a sidecar preview/download for each format, and the
  * render panel. Fetches video details from GET /v1/videos/:id.
  *
@@ -31,6 +31,7 @@ import {
   type CaptionTemplate,
   type Video,
 } from '../api';
+import { stripDirectives } from '../directives';
 import { loadSession } from '../session';
 import { bindChrome, escapeHtml, headerHtml } from '../ui';
 
@@ -161,7 +162,7 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
       </section>
 
       <section class="card">
-        <h2 class="card-title">Voice plan</h2>
+        <h2 class="card-title">Narration voice routing</h2>
         <div id="voice-plan" class="mt-2">
           <div class="text-muted">No narration yet.</div>
         </div>
@@ -262,13 +263,15 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
       const canRedraw = v.status === 'completed';
       storedTexts = new Map(scenes.map((s) => [s.idx, s.text]));
       renarratePanel.hidden = !canRedraw;
-      scenesList.innerHTML = scenes.map((s) => `
+      scenesList.innerHTML = scenes.map((s) => {
+        const displayText = stripDirectives(s.text);
+        return `
         <div class="scene-item">
           <img src="${s.imageUrl ?? 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2796%27 height=%2754%27%3E%3Crect width=%2796%27 height=%2754%27 fill=%27%23334155%27/%3E%3C/svg%3E'}" alt="Scene ${s.idx}" />
           <div class="scene-text">
             ${canRedraw
-              ? `<textarea class="form-input scene-text-input" rows="2" maxlength="${MAX_SCRIPT_CHARS}" data-scene-text="${s.idx}" aria-label="Scene ${s.idx + 1} text">${escapeHtml(s.text)}</textarea>`
-              : `<p>${escapeHtml(s.text)}</p>`}
+              ? `<textarea class="form-input scene-text-input" rows="2" maxlength="${MAX_SCRIPT_CHARS}" data-scene-text="${s.idx}" aria-label="Scene ${s.idx + 1} text">${escapeHtml(displayText)}</textarea>`
+              : `<p>${escapeHtml(displayText)}</p>`}
             <div class="scene-meta">
               <span>Scene ${s.idx + 1}</span>
               <span>${((s.endMs - s.startMs) / 1000).toFixed(1)}s</span>
@@ -276,7 +279,8 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
       bindSceneRedraw();
     } else {
       scenesList.innerHTML = '<div class="text-muted">No scenes available yet.</div>';
@@ -384,7 +388,7 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
         ${plan.runs.map((run) => `
           <div class="voice-run">
             <span class="badge">${run.lang.toUpperCase()}</span>
-            <span class="voice-run-text">${escapeHtml(run.text)}</span>
+            <span class="voice-run-text">${escapeHtml(stripDirectives(run.text))}</span>
             <span class="text-muted">${escapeHtml(run.voice)}</span>
           </div>
         `).join('')}
@@ -485,7 +489,7 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
                     <span>${formatCaptionTime(scene.startMs)} → ${formatCaptionTime(scene.endMs)}</span>
                     <span class="plan-motion">${escapeHtml(scene.motion)}</span>
                   </div>
-                  <p>${escapeHtml(scene.text)}</p>
+                  <p>${escapeHtml(stripDirectives(scene.text))}</p>
                   ${
                     scene.emphasis.length === 0
                       ? ''

@@ -52,6 +52,7 @@ export type {
   GeneratedApiKey,
 } from './api-keys';
 export {
+  beginCancel,
   beginRecaption,
   beginRedraw,
   beginRender,

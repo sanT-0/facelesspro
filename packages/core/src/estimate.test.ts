@@ -35,6 +35,14 @@ describe('scriptLanguagePlan', () => {
     expect(plan).toMatchObject({ run: 'mixed', words: { ta: 2, en: 2 } });
   });
 
+  it('never lets a voice directive decide the language', () => {
+    const plain = scriptLanguagePlan(tamil);
+    const tagged = scriptLanguagePlan(`[excited] ${tamil} [break]`);
+
+    expect(tagged.run).toBe('ta');
+    expect(tagged.words).toEqual(plain.words);
+  });
+
   it('honours a force override over the written script', () => {
     // A Tamil word forced onto the English voice is an English word for routing.
     const plan = scriptLanguagePlan('[[en:வணக்கம்]] நண்பர்களே.');

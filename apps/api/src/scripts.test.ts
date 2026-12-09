@@ -23,6 +23,7 @@ function testApp(overrides: Record<string, unknown> = {}) {
     readVideoWordTimings: vi.fn(async () => null),
     queueRender: vi.fn() as never,
     queueRetry: vi.fn() as never,
+    queueCancel: vi.fn() as never,
     queueRedraw: vi.fn() as never,
     queueRevocal: vi.fn() as never,
     queueRecaption: vi.fn() as never,

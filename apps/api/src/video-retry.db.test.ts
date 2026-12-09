@@ -35,7 +35,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { createApp } from './app';
 import { testAuth, testClient, NOW, WORKSPACE_ID } from './test-auth';
-import { createQueueRecaption, createQueueRedraw, createQueueRetry, createQueueRevocal } from './video-queues';
+import { createQueueCancel, createQueueRecaption, createQueueRedraw, createQueueRetry, createQueueRevocal } from './video-queues';
 
 const BASE = 'http://api.test';
 const STYLE_ID = '33333333-3333-4333-8333-333333333333';
@@ -83,6 +83,7 @@ function app(authWorkspaceId = workspaceId) {
     readVideoWordTimings: async () => null,
     queueRender: async () => ({ kind: 'not_found' as const }),
     queueRetry: createQueueRetry(pool, async () => boss),
+    queueCancel: createQueueCancel(pool, async () => boss),
     queueRedraw: createQueueRedraw(pool, async () => boss),
     queueRevocal: createQueueRevocal(pool, async () => boss),
     queueRecaption: createQueueRecaption(pool, async () => boss),

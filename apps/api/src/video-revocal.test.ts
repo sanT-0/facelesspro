@@ -82,6 +82,8 @@ function appWith(
       readVideoWordTimings: async () => null,
       queueRender: async () => ({ kind: 'not_found' }),
       queueRetry: async () => ({ kind: 'not_found' }),
+      queueCancel: async () => ({ kind: 'not_found' }),
+
       queueRedraw: async () => ({ kind: 'not_found' }),
       queueRevocal,
       queueRecaption: async () => ({ kind: 'not_found' as const }),

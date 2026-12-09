@@ -172,6 +172,11 @@ export async function renderStudio(_params: Record<string, string>): Promise<HTM
 "Only this text is narrated. Markdown, quotes, emoji and end-screen CTA are removed."
             </pre>
           </details>
+          <p class="form-hint mt-2">
+            Direct the voice inline with <code>[excited]</code>, <code>[laughing]</code> or
+            <code>[whispering]</code>; <code>[break]</code> adds a pause. Fish Audio performs them,
+            other engines drop the tag and keep the pause. Tags are never spoken or captioned.
+          </p>
         </div>
 
         <div class="form-section" aria-labelledby="voiceover-heading">

@@ -7,11 +7,12 @@
  * cursor promises work nobody will run.
  */
 
-import { beginRecaption, beginRedraw, beginRender, beginRetry, beginRevocal, databaseFor } from '@facelesspro/db';
+import { beginCancel, beginRecaption, beginRedraw, beginRender, beginRetry, beginRevocal, databaseFor } from '@facelesspro/db';
 import type { createDb, Database } from '@facelesspro/db';
 import { enqueueStep } from '@facelesspro/queue';
 
 import type {
+  QueueCancel,
   QueueRecaption,
   QueueRedraw,
   QueueRender,
@@ -91,6 +92,17 @@ export function createQueueRetry(
         );
       }
       return result;
+    });
+  };
+}
+
+export function createQueueCancel(
+  pool: Pool,
+  _getBoss: () => Promise<Boss>,
+): QueueCancel {
+  return async (input) => {
+    return withTransaction(pool, async (txDb) => {
+      return beginCancel(txDb, input);
     });
   };
 }

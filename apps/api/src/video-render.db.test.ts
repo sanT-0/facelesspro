@@ -79,6 +79,7 @@ function app(authWorkspaceId = workspaceId) {
     readVideoWordTimings: async () => null,
     queueRender: createQueueRender(pool, async () => boss),
     queueRetry: async () => ({ kind: 'not_found' as const }),
+      queueCancel: async () => ({ kind: 'not_found' as const }),
     queueRedraw: async () => ({ kind: 'not_found' as const }),
     queueRevocal: async () => ({ kind: 'not_found' as const }),
     queueRecaption: async () => ({ kind: 'not_found' as const }),

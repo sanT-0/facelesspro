@@ -135,4 +135,15 @@ describe('estimateDuration', () => {
   it('rejects a non-string script', () => {
     expect(() => estimateDuration(42 as unknown as string)).toThrow(TypeError);
   });
+
+  it('never counts a voice directive as a spoken word', () => {
+    const plain = estimateDuration('இது ஒரு சோதனை.');
+    const tagged = estimateDuration('[excited] இது ஒரு சோதனை. [break]');
+
+    expect(tagged.words).toBe(plain.words);
+    expect(tagged.taWords).toBe(plain.taWords);
+    // A cue is Latin script; counting it would tip a Tamil line to mixed.
+    expect(tagged.enWords).toBe(0);
+    expect(tagged.seconds).toBeCloseTo(plain.seconds, 6);
+  });
 });

@@ -278,22 +278,29 @@ voice id:
 
 | Pair | `ta` | `en` | Notes |
 |---|---|---|---|
-| `valluvar` | `ta-IN-ValluvarNeural` | same | **default**; male, native ta-IN, English in an Indian accent |
-| `pallavi` | `ta-IN-PallaviNeural` | same | **female default**, approved on fresh text 2026-10-27; native ta-IN |
+| `andrew` | `en-US-AndrewMultilingualNeural` | same | **default**; male multilingual model, US-English primary, Tamil supported |
+| `valluvar` | `ta-IN-ValluvarNeural` | same | male, native ta-IN, English in an Indian accent |
+| `brian` | `en-US-BrianMultilingualNeural` | same | male multilingual model; deep voice, US-English primary |
+| `kishore` | `ta-LK-KumarNeural` | same | male Tamil (Sri Lanka); native ta-LK, one speaker |
+| `surya` | `ta-MY-SuryaNeural` | `en-US-BrianMultilingualNeural` | male Tamil (Malaysia); two voices, because the ta-MY model has no English |
+| `anbu` | `ta-SG-AnbuNeural` | `en-US-BrianMultilingualNeural` | male Tamil (Singapore); two voices, because the ta-SG model has no English |
 | `emma` | `en-US-EmmaMultilingualNeural` | same | female option; passed the fixed clips, rejected on fresh text |
 | `seraphina` | `de-DE-SeraphinaMultilingualNeural` | same | female option, approved on fresh text; multilingual, German primary |
 | `vivienne` | `fr-FR-VivienneMultilingualNeural` | same | female option, approved on fresh text; multilingual, French primary |
 | `thalita` | `pt-BR-ThalitaMultilingualNeural` | same | female option, approved on fresh text; multilingual, Portuguese primary |
-| `andrew` | `en-US-AndrewMultilingualNeural` | same | male multilingual model; approved, kept as a second male option |
 | `ava` | `en-US-AvaMultilingualNeural` | same | female multilingual; rejected 2026-10-27, kept as an option |
 | `indicf5-ta` | IndicF5 | same model | one model, best timbre continuity, slower |
 | `piper-offline` | Piper ta | Piper en | two voices, because the Tamil model has no English |
+
+The `pallavi` pair was withdrawn from the catalogue on 2026-11-29 (the `ta-IN-PallaviNeural`
+*voice* is still catalogued, so withdrawing a pair never deletes a voice). `DEFAULT_PAIR_ID` is
+`andrew`.
 
 Pair selection is explicit (`voiceId` can be a pair id) **or** explicit per language
 (`voiceId: { ta, en }`).
 
 For the V3 pipeline, `create-vocal` resolves a request `voiceId` through
-`GET /voices/:pairId` and falls back to `TTS_PAIR` (default `valluvar`) when it is absent. That
+`GET /voices/:pairId` and falls back to `TTS_PAIR` (default `andrew`) when it is absent. That
 endpoint rejects a bare engine voice id: a string like `ta-IN-PallaviNeural` names a voice but not
 the speaker who reads both languages, so it cannot be a pipeline selector (the public
 `/v1/text-to-speech` selector is a separate, smaller surface).
@@ -450,19 +457,21 @@ reading `2024` as "two zero two four" is instantly wrong.
 
 ## 4. Engines
 
-| Engine | Tamil? | Mixed handling | Word timings | Cost | Use |
-|---|---|---|---|---|---|
-| **Azure Speech** (licensed default for public) | ✅ same `ta-IN-*` voices | native bilingual | ✅ `WordBoundary` | ~$15 / 1M chars, 0.5M free/month | production |
-| **edge-tts** (dev/self-host only) | ✅ `ta-IN-*`, `ta-LK-*` | good with our routing | ✅ `WordBoundary` | free, no key | dev, personal self-host |
-| **AI4Bharat IndicF5** | ✅ (Indic-strong) | needs per-run prompting | ❌ (align after) | free, local GPU/CPU | quality upgrade, Tamil-first |
-| **Piper** | ✅ (`ta_IN` voices exist) | weak on English | ❌ | free, offline | no-network fallback |
-| **ElevenLabs** | ✅ multilingual v2 | strong | ✅ | paid | optional quality upgrade |
-| **Google Chirp3 HD** | ✅ | native | ✅ | paid | alt |
+| Engine | Tamil? | Mixed handling | Word timings | Cues | Cost | Use |
+|---|---|---|---|---|---|---|
+| **Azure Speech** (licensed default for public) | ✅ same `ta-IN-*` voices | native bilingual | ✅ `WordBoundary` | stripped, `[break]` → `.` | ~$15 / 1M chars, 0.5M free/month | production |
+| **Fish Audio** (licensed hosted) | ✅ with a Tamil-capable voice model | one multilingual speaker | ✅ alignment segments (repaired, below) | passed through, read natively | free tier (`s2.1-pro-free`) or paid | production / quality upgrade |
+| **edge-tts** (dev/self-host only) | ✅ `ta-IN-*`, `ta-LK-*` | good with our routing | ✅ `WordBoundary` | stripped, `[break]` → `.` | free, no key | dev, personal self-host |
+| **AI4Bharat IndicF5** | ✅ (Indic-strong) | needs per-run prompting | ❌ (align after) | stripped, `[break]` → `.` | free, local GPU/CPU | quality upgrade, Tamil-first |
+| **Piper** | ✅ (`ta_IN` voices exist) | weak on English | ❌ | stripped, `[break]` → `.` | free, offline | no-network fallback |
+| **ElevenLabs** | ✅ multilingual v2 | strong | ✅ | not wired | paid | optional quality upgrade |
+| **Google Chirp3 HD** | ✅ | native | ✅ | not wired | paid | alt |
+
 
 All behind `TTSPort`, selected by `TTS`. The default chain is
-`TTS=edge,azure,indicf5,piper`: left to right, the first engine that can start wins, and an
-engine with no credentials/adaptor is skipped rather than fatal. Adapters are `edge` and
-`azure`; `indicf5` and `piper` are catalogued and reserved.
+`TTS=fish,edge,azure,indicf5,piper`: left to right, the first engine that can start wins, and an
+engine with no credentials/adaptor is skipped rather than fatal. Adapters are `edge`, `azure` and
+`fish`; `indicf5` and `piper` are catalogued and reserved.
 
 **Azure is the licensed production path (decided 2026-11-27).** It serves the *same* voice ids
 the catalogue already pins (`ta-IN-PallaviNeural`, `ta-IN-ValluvarNeural`, the
@@ -471,6 +480,74 @@ adapter (`services/media/app/azure_tts.py`) uses the official Speech SDK for rea
 synthesis and converts `WordBoundary` `audio_offset`/`duration` from 100 ns ticks to
 milliseconds, normalising words to be monotonic and non-overlapping. The SDK is imported
 lazily, so an edge-only install and the unit suite need no native package.
+
+**Fish Audio is the second licensed path (added 2026-11-29).** It is a commercial hosted TTS
+service with its own voice-model catalogue, so it does **not** reuse our `ta-IN-*` voice ids:
+the adapter (`services/media/app/fish_tts.py`) maps our catalogue voice ids onto Fish
+reference ids through `FISH_VOICE_MAP`, with `FISH_REFERENCE_ID` as the fallback. With neither
+set, **no `reference_id` is sent and Fish speaks with its own default voice**, so an API key
+alone is enough to enable the engine.
+
+Two details the adapter depends on:
+
+- **Word timings come from `POST /v1/tts/stream/with-timestamp`**, a Server-Sent-Events stream
+  whose events carry a base64 audio chunk plus a *cumulative* alignment snapshot per text
+  chunk. A snapshot's `segments` are the spoken words with `start`/`end` in seconds relative to
+  that chunk; `chunk_audio_offset_sec` moves them onto the whole-audio timeline. A newer
+  snapshot for the same `chunk_seq` replaces the older one — it is a snapshot, not a delta.
+  When Fish sends no alignment at all, the adapter falls back to the plain `POST /v1/tts`
+  endpoint and spreads the words over the *measured* audio duration (`FISH_ESTIMATE_TIMINGS=1`,
+  the default); set it to `0` to fail instead.
+- **Fish exposes no pitch control.** The product's pitch slider is mapped onto
+  `prosody.speed` (Fish's only rate knob), clamped to the documented 0.5–2.0 range. On this
+  engine the slider is therefore a rate control, not a timbre control.
+
+The HTTP call uses the standard library (`urllib.request`), so the adapter adds no dependency
+to the media image.
+
+### 4.1 Bracket voice directives (added 2026-11-30)
+
+The author can direct the narrator inline in `**Voiceover:**` text:
+
+```
+[excited] We just hit a million views!
+I read it twice. [break] Then I closed the laptop.
+[whispering] This part is just between us.
+```
+
+**Grammar** (`packages/core/src/directives.ts`, mirrored by
+`services/media/app/directives.py`): a tag is `[`, 1–64 characters that are not a bracket or a
+newline, `]`. `[[ta:…]]` / `[[en:…]]` language overrides are excluded. An unknown tag is a
+free-form **cue**, never an error — Fish S2 accepts descriptions like `[whispers sweetly]` or
+`[tired, end of a long shift]`. A tag whose normalised value is one of `break`, `long-break`,
+`long break`, `pause`, `short pause`, `long pause` is a **pause**; everything else is a cue.
+
+Two rules are load-bearing:
+
+1. **A directive is punctuation, not a word.** It never decides a voice: the segmenter emits a
+   tag as a single separator token, so `நான் [excited] மகிழ்ச்சியா இருக்கேன்.` is one Tamil run
+   instead of ta → en → ta (two seams and two prosody resets inside one sentence). The
+   transliterator leaves a tag untouched, so `[excited]` never becomes `[எxசிடெட்]`.
+2. **A directive is engine-specific.** `speakableText()` / `speakable_text()` remove every tag
+   for an engine that would read it aloud and turn a pause into `.` unless the author already
+   ended a sentence there. Fish keeps the text verbatim because it understands the cues.
+
+| Engine | Emotion / sound cues | `[break]` |
+|---|---|---|
+| `fish` | passed through, read natively | Fish pauses natively (measured ≈ 1 s live) |
+| `edge`, `azure`, `piper` | removed, never spoken | becomes `.` so the engine pauses itself |
+| captions, duration estimate, word counts | removed (`stripDirectives`) | removed |
+
+**Caption text is repaired, not trusted.** Fish's own docs warn that alignment segments do not
+match the input text; a live Tamil run confirmed what is lost: punctuation, Tamil combining marks
+(the virama and vowel signs) and sub-word units. `வணக்கம்!` comes back as `வணக` + `கம`, and
+`ஒலிப்பதன்` as `ஒல` + `ப` + `பதன`. Captions read the segment text verbatim, so the adapter
+matches each segment's letters left-to-right against the cue-stripped script, extends the span
+over the trailing combining marks and punctuation, and merges adjacent spans **only when they
+touch** in the source (Tamil words are space-separated, so a gap is a real word boundary). If
+the two disagree — `normalize=True` rewrites `500` as `five hundred` — the repair returns
+nothing and Fish's own text is kept rather than inventing a span. Cues are stripped before both
+the repair and the estimated-timings fallback, so `[excited]` is never a caption word.
 
 ### ⚠️ Engine licensing / ToS risk
 

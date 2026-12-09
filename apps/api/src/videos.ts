@@ -102,6 +102,19 @@ export type QueueRetryInput = {
 
 export type QueueRetry = (input: QueueRetryInput) => Promise<QueueRetryResult>;
 
+export type QueueCancelInput = {
+  readonly workspaceId: string;
+  readonly videoId: string;
+};
+
+export type QueueCancelResult =
+  | { readonly kind: 'queued'; readonly video: VideoRow }
+  | { readonly kind: 'not_found' }
+  /** Only a `processing` or `rendering` video can be cancelled. */
+  | { readonly kind: 'conflict'; readonly status: VideoStatus };
+
+export type QueueCancel = (input: QueueCancelInput) => Promise<QueueCancelResult>;
+
 export interface QueueRedrawInput {
   /** The authenticated workspace; the guard is scoped to it. */
   readonly workspaceId: string;
@@ -186,6 +199,8 @@ export interface VideoRouteDeps extends AuthDeps, CaptionTemplateDeps {
   readonly queueRender: QueueRender;
   /** Guarded failed-step resume + enqueue in one Postgres transaction. */
   readonly queueRetry: QueueRetry;
+  /** Guarded cancel transition in one Postgres transaction (no job enqueued). */
+  readonly queueCancel: QueueCancel;
   /** Guarded one-scene redraw + enqueue in one Postgres transaction. */
   readonly queueRedraw: QueueRedraw;
   /** Guarded selective re-narrate + enqueue in one Postgres transaction. */
@@ -545,6 +560,29 @@ export function createVideoRoutes(deps: VideoRouteDeps): Hono<WorkspaceEnv> {
         const mapped = mapStoredVideo(result.video, base);
         if (!mapped.ok) return c.json(apiError('internal', mapped.message), 500);
         return c.json(mapped.body, 202);
+      }
+    }
+  });
+
+  app.post('/:id/cancel', async (c) => {
+    const id = c.req.param('id');
+    if (!idSchema.safeParse(id).success) {
+      return c.json(apiError('invalid_request', 'id must be a UUID', 'id'), 400);
+    }
+
+    const result = await deps.queueCancel({
+      workspaceId: c.get('workspaceId'),
+      videoId: id,
+    });
+    switch (result.kind) {
+      case 'not_found':
+        return c.json(apiError('not_found', 'video not found'), 404);
+      case 'conflict':
+        return c.json(apiError('conflict', `video is ${result.status}`), 409);
+      case 'queued': {
+        const mapped = mapStoredVideo(result.video, base);
+        if (!mapped.ok) return c.json(apiError('internal', mapped.message), 500);
+        return c.json(mapped.body, 200);
       }
     }
   });

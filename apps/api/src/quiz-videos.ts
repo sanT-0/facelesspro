@@ -103,7 +103,7 @@ export function createQuizVideosRoutes(
       id: result.id,
       status: result.status,
       /** Whether this creation asked for an mp4. */
-      render: body.render !== undefined,
+      render: body.render !== false,
       createdAt: result.created_at,
       editorUrl: `${base}/editor?id=${result.id}`,
     });

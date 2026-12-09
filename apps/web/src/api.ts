@@ -210,6 +210,12 @@ export async function retryVideo(id: string): Promise<Video> {
   });
 }
 
+export async function cancelVideo(id: string): Promise<Video> {
+  return apiJson<Video>(`/videos/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+  });
+}
+
 /**
  * Regenerate one scene of a completed video.
  *

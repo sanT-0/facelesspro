@@ -42,6 +42,7 @@ from .audio import (
     write_wav,
 )
 from .models import WordTiming
+from .tts import normalise_words
 
 # 320 ms, the midpoint of a natural sentence beat. `TTS_SENTENCE_PAUSE_MS`
 # overrides it; 0 keeps the provider's own ~950 ms break.
@@ -103,7 +104,14 @@ def _shift_words(
         start = min(max(start, 0), max(duration_ms - 1, 0))
         end = min(max(end, start + 1), duration_ms)
         adjusted.append(WordTiming(text=word.text, start_ms=start, end_ms=end))
-    return adjusted
+    # Ensure non-overlapping: a provider may emit overlapping spans, and
+    # pause compaction can shift words closer together.
+    normalised = normalise_words(adjusted)
+    # Cap at duration_ms after normalization (normalise_words can extend end_ms).
+    for w in normalised:
+        if w.end_ms > duration_ms:
+            w.end_ms = duration_ms
+    return normalised
 
 
 class Stitcher:

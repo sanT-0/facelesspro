@@ -46,6 +46,7 @@ function makeApp(submitVideo: SubmitVideo) {
       readVideoWordTimings: async () => null,
       queueRender: async () => ({ kind: 'not_found' as const }),
       queueRetry: async () => ({ kind: 'not_found' as const }),
+      queueCancel: async () => ({ kind: 'not_found' as const }),
       queueRedraw: async () => ({ kind: 'not_found' as const }),
       queueRevocal: async () => ({ kind: 'not_found' as const }),
       queueRecaption: async () => ({ kind: 'not_found' as const }),
@@ -145,7 +146,7 @@ describe('POST /v1/roblox-videos', () => {
       createVideoResponseSchema.parse({
         id: VIDEO_ID,
         status: 'processing',
-        render: false,
+        render: true,
         createdAt: '2026-11-23T09:00:00.000Z',
         editorUrl: `${BASE}/editor?id=${VIDEO_ID}`,
       }),

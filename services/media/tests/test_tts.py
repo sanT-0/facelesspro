@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -75,6 +76,52 @@ def test_zero_pitch_is_the_same_request_as_no_pitch(
     assert "pitch" not in _FakeCommunicate.instances[0].kwargs
 
 
+def test_edge_never_speaks_a_directive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cue is an instruction, not a word: Edge would say "excited"."""
+    _FakeCommunicate.instances = []
+    monkeypatch.setattr(tts_module.edge_tts, "Communicate", _FakeCommunicate)
+
+    run(
+        EdgeTTSEngine().synthesize(
+            "[excited] We won! [break] Next.", "en-IN-NeerjaNeural"
+        )
+    )
+
+    assert _FakeCommunicate.instances[0].text == "We won! Next."
+
+
+class _FakeProcess:
+    returncode = 0
+
+    async def communicate(self):
+        return b"", b""
+
+
+def test_piper_never_speaks_a_directive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    spoken: list[str] = []
+
+    async def fake_exec(*cmd, **kwargs):
+        input_path = Path(cmd[cmd.index("--input-file") + 1])
+        output_path = Path(cmd[cmd.index("--output-file") + 1])
+        spoken.append(input_path.read_text())
+        output_path.write_bytes(b"RIFFpiper")
+        return _FakeProcess()
+
+    monkeypatch.setattr(tts_module.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(
+        tts_module.PiperTTSEngine,
+        "_ensure_voice",
+        lambda self, name: tmp_path / "voice.onnx",
+    )
+
+    synthesis = run(tts_module.PiperTTSEngine().synthesize("[whispering] hello", "en"))
+
+    assert spoken == ["hello"]
+    assert [word.text for word in synthesis.words] == ["hello"]
+
+
 def test_engine_chain_falls_back_to_edge_when_not_licensed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -144,6 +191,62 @@ def test_a_chain_with_no_available_engine_fails() -> None:
             require_licensed=False,
             azure_key="",
             azure_region="",
+        )
+
+
+def test_fish_is_selected_when_a_key_is_present() -> None:
+    from app.fish_tts import FishOptions, FishTTSEngine
+
+    engine = build_tts_engine(
+        chain="fish",
+        require_licensed=False,
+        azure_key="",
+        azure_region="",
+        fish_options=FishOptions(api_key="secret"),
+    )
+
+    assert isinstance(engine, FishTTSEngine)
+    assert engine.licensed is True
+
+
+def test_fish_is_skipped_without_a_key() -> None:
+    from app.fish_tts import FishOptions
+
+    engine = build_tts_engine(
+        chain="fish,edge",
+        require_licensed=False,
+        azure_key="",
+        azure_region="",
+        fish_options=FishOptions(api_key=""),
+    )
+
+    assert isinstance(engine, EdgeTTSEngine)
+
+
+def test_fish_satisfies_the_licensed_requirement() -> None:
+    from app.fish_tts import FishOptions, FishTTSEngine
+
+    engine = build_tts_engine(
+        chain="edge,fish",
+        require_licensed=True,
+        azure_key="",
+        azure_region="",
+        fish_options=FishOptions(api_key="secret"),
+    )
+
+    assert isinstance(engine, FishTTSEngine)
+
+
+def test_fish_without_a_key_cannot_satisfy_the_licensed_requirement() -> None:
+    from app.fish_tts import FishOptions
+
+    with pytest.raises(TTSConfigurationError, match="no licensed engine"):
+        build_tts_engine(
+            chain="edge,fish",
+            require_licensed=True,
+            azure_key="",
+            azure_region="",
+            fish_options=FishOptions(api_key=""),
         )
 
 

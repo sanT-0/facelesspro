@@ -7,7 +7,7 @@ import {
 
 import { createApp } from './app';
 import { testAuth, testClient, NOW, WORKSPACE_ID } from './test-auth';
-import type { QueueRetryInput, QueueRetryResult } from './videos';
+import type { QueueCancelInput, QueueCancelResult, QueueRetryInput, QueueRetryResult } from './videos';
 
 const VIDEO_ID = '11111111-1111-4111-8111-111111111111';
 const STYLE_ID = '33333333-3333-4333-8333-333333333333';
@@ -41,7 +41,10 @@ function row(overrides: Partial<VideoRow> = {}): VideoRow {
   };
 }
 
-function appWith(queueRetry: (input: QueueRetryInput) => Promise<QueueRetryResult>) {
+function appWith(
+  queueRetry: (input: QueueRetryInput) => Promise<QueueRetryResult>,
+  queueCancel: (input: QueueCancelInput) => Promise<QueueCancelResult>,
+) {
   return testClient(createApp({
     probes: { db: async () => {}, queue: async () => {} },
     storageRoot: '.data-test',
@@ -69,6 +72,7 @@ function appWith(queueRetry: (input: QueueRetryInput) => Promise<QueueRetryResul
     readVideoWordTimings: async () => null,
     queueRender: async () => ({ kind: 'not_found' }),
     queueRetry,
+    queueCancel,
     queueRedraw: async () => ({ kind: 'not_found' }),
     queueRevocal: async () => ({ kind: 'not_found' }),
     queueRecaption: async () => ({ kind: 'not_found' }),
@@ -109,7 +113,12 @@ describe('POST /v1/videos/:id/retry', () => {
         kind: 'not_found',
       }),
     );
-    const response = await appWith(queueRetry).raw(`/v1/videos/${VIDEO_ID}/retry`, {
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({
+        kind: 'not_found',
+      }),
+    );
+    const response = await appWith(queueRetry, queueCancel).raw(`/v1/videos/${VIDEO_ID}/retry`, {
       method: 'POST',
     });
 
@@ -125,7 +134,12 @@ describe('POST /v1/videos/:id/retry', () => {
         video: row({ status: 'processing', error: null }),
       }),
     );
-    const response = await retry(appWith(queueRetry));
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({
+        kind: 'not_found',
+      }),
+    );
+    const response = await retry(appWith(queueRetry, queueCancel));
 
     expect(response.status).toBe(202);
     expect(queueRetry).toHaveBeenCalledWith({
@@ -159,7 +173,12 @@ describe('POST /v1/videos/:id/retry', () => {
         }),
       }),
     );
-    const response = await retry(appWith(queueRetry));
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({
+        kind: 'not_found',
+      }),
+    );
+    const response = await retry(appWith(queueRetry, queueCancel));
 
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({
@@ -182,7 +201,12 @@ describe('POST /v1/videos/:id/retry', () => {
         status,
       }),
     );
-    const response = await retry(appWith(queueRetry));
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({
+        kind: 'not_found',
+      }),
+    );
+    const response = await retry(appWith(queueRetry, queueCancel));
 
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
@@ -194,7 +218,10 @@ describe('POST /v1/videos/:id/retry', () => {
     const queueRetry = vi.fn(
       async (_input: QueueRetryInput): Promise<QueueRetryResult> => ({ kind: 'not_found' }),
     );
-    const response = await retry(appWith(queueRetry));
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({ kind: 'not_found' }),
+    );
+    const response = await retry(appWith(queueRetry, queueCancel));
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
@@ -206,7 +233,10 @@ describe('POST /v1/videos/:id/retry', () => {
     const queueRetry = vi.fn(
       async (_input: QueueRetryInput): Promise<QueueRetryResult> => ({ kind: 'not_found' }),
     );
-    const response = await appWith(queueRetry).request('/v1/videos/nope/retry', {
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({ kind: 'not_found' }),
+    );
+    const response = await appWith(queueRetry, queueCancel).request('/v1/videos/nope/retry', {
       method: 'POST',
     });
 
@@ -225,7 +255,10 @@ describe('POST /v1/videos/:id/retry', () => {
         video: { ...row(), status: 'done' } as unknown as VideoRow,
       }),
     );
-    const response = await retry(appWith(queueRetry));
+    const queueCancel = vi.fn(
+      async (_input: QueueCancelInput): Promise<QueueCancelResult> => ({ kind: 'not_found' }),
+    );
+    const response = await retry(appWith(queueRetry, queueCancel));
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({

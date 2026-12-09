@@ -19,10 +19,12 @@ TTS_DIR = DATA_DIR / "tts"
 
 # Engine chain, left to right; the first one that can start is used. `edge` is
 # the free dev/self-host engine and is **not licensed for a public deployment**.
-# `azure` is the licensed production path and serves the same `ta-IN-*` voice
-# ids, with `WordBoundary` timings. `indicf5`/`piper` are catalogued but have no
-# adapter yet; they are skipped with a warning rather than failing the chain.
-TTS = os.environ.get("TTS", "edge,azure,indicf5,piper").strip()
+# `fish` is the licensed Fish Audio path (a key alone is enough; it speaks with
+# Fish's default voice unless `FISH_REFERENCE_ID` names one). `azure` is the
+# licensed production path and serves the same `ta-IN-*` voice ids, with
+# `WordBoundary` timings. `indicf5`/`piper` are catalogued but have no adapter
+# yet; they are skipped with a warning rather than failing the chain.
+TTS = os.environ.get("TTS", "fish,edge,azure,indicf5,piper").strip()
 
 # Public deployments set this to 1. It removes `edge` from the chain and fails
 # startup when no licensed engine can start, so the launch blocker cannot ship
@@ -36,6 +38,19 @@ TTS_REQUIRE_LICENSED = os.environ.get("TTS_REQUIRE_LICENSED", "0").strip().lower
 
 AZURE_SPEECH_KEY = os.environ.get("AZURE_SPEECH_KEY", "").strip()
 AZURE_SPEECH_REGION = os.environ.get("AZURE_SPEECH_REGION", "").strip()
+
+# Fish Audio (licensed hosted TTS, `TTS=fish`). The variables themselves are
+# read by `app/fish_tts.py::fish_options_from_env`, which is the single place
+# the names are defined:
+#   FISH_API_KEY          — required; without it the engine is skipped.
+#   FISH_MODEL            — default `s2.1-pro-free` (the free developer tier).
+#   FISH_REFERENCE_ID     — Fish voice model id; empty = Fish's default voice.
+#   FISH_VOICE_MAP        — JSON of our voice id → Fish reference id.
+#   FISH_FORMAT           — default `wav`; `mp3`/`opus`/`pcm` also work.
+#   FISH_SAMPLE_RATE      — default 44100.
+#   FISH_TIMEOUT_S        — default 240 seconds.
+#   FISH_ESTIMATE_TIMINGS — default 1; spread words over the measured audio
+#                           when Fish sends no alignment at all.
 
 # Per-run synthesis cache: `(engine, voice, text)` → raw provider audio + words.
 # It stores audio *before* trimming, so stitch settings can change without

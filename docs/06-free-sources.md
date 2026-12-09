@@ -71,13 +71,26 @@ FacelessPro, and a server timeout does not invoke ComfyUI's global `/interrupt` 
 
 ### 1.3 TTS
 
-See [05](./05-tts-tamil-mixed.md#4-engines). The licensed production path is **Azure Speech**
-(same `ta-IN-*` voice ids, `WordBoundary` timings, ~$15 / 1M chars + 0.5M free/month). The
-default chain `TTS=edge,azure,indicf5,piper` keeps `edge` for dev/self-host; public deployments
-must set `TTS_REQUIRE_LICENSED=1` to drop `edge` and fail closed if no licensed engine can start.
-IndicF5 for Tamil-first quality, Piper for fully offline. The `azure-cognitiveservices-speech`
-Python SDK is proprietary (used under Azure terms) and imported lazily so edge-only installs still
-run.
+See [05](./05-tts-tamil-mixed.md#4-engines). The licensed production paths are **Azure Speech**
+(same `ta-IN-*` voice ids, `WordBoundary` timings, ~$15 / 1M chars + 0.5M free/month) and
+**Fish Audio** (hosted, word-level alignment, a free `s2.1-pro-free` developer tier). The
+default chain `TTS=fish,edge,azure,indicf5,piper` keeps `edge` for dev/self-host; public
+deployments must set `TTS_REQUIRE_LICENSED=1` to drop `edge` and fail closed if no licensed
+engine can start. IndicF5 for Tamil-first quality, Piper for fully offline. The
+`azure-cognitiveservices-speech` Python SDK is proprietary (used under Azure terms) and imported
+lazily so edge-only installs still run.
+
+**Fish Audio** (`services/media/app/fish_tts.py`) calls `POST /v1/tts/stream/with-timestamp`
+with `Authorization: Bearer <FISH_API_KEY>` and a `model` header (`s2.1-pro-free` by default).
+The Server-Sent-Events response carries base64 audio chunks plus a cumulative alignment
+snapshot per text chunk, which is where the word timings come from; `chunk_audio_offset_sec`
+puts each snapshot's segments on the whole-audio timeline. If the service sends no alignment,
+the adapter falls back to the plain `POST /v1/tts` endpoint and spreads the words over the
+measured audio duration. `FISH_REFERENCE_ID` (or `FISH_VOICE_MAP` per catalogue voice) selects a
+Fish voice model; **omitting it is valid** and Fish speaks with its default voice, so an API key
+alone is enough. Fish has no pitch control, so the product pitch slider maps to
+`prosody.speed` (0.5–2.0). The transport is the standard library, so the adapter adds no
+dependency to the media image.
 
 ### 1.4 ASR
 

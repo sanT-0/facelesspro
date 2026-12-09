@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import subprocess
-import tempfile
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from . import config
+from .directives import speakable_text
 from .models import WordTiming
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle broken at runtime
+    from .fish_tts import FishOptions
 
 # `edge` is optional at import time: a piper-only or azure-only install must
 # still start the service. The engine raises `TTSError` when it is missing.
@@ -47,6 +49,25 @@ class Synthesis:
     duration_ms: int
 
 
+def normalise_words(words: list[WordTiming]) -> list[WordTiming]:
+    """Keep the provider order, but guarantee non-overlapping, valid spans.
+
+    `create-captions` rejects overlapping words and zero-duration cues, so a
+    provider that reports an overlapping pair must not fail the whole run:
+    the later word starts where the earlier one ended. Shared by every
+    hosted engine.
+    """
+    normalised: list[WordTiming] = []
+    previous_end = 0
+    for word in words:
+        start = max(word.start_ms, previous_end)
+        # end must be > start for captions; a zero-duration word is invalid.
+        end = max(word.end_ms, start + 1)
+        normalised.append(WordTiming(text=word.text, start_ms=start, end_ms=end))
+        previous_end = end
+    return normalised
+
+
 class EdgeTTSEngine:
     """Free Microsoft Edge neural voices. No API key, not licensed for public use."""
 
@@ -62,6 +83,10 @@ class EdgeTTSEngine:
     ) -> Synthesis:
         if edge_tts is None:  # pragma: no cover - installs without the extra
             raise TTSError("edge-tts is not installed; set TTS=piper or TTS=azure")
+
+        # Edge does not read `[excited]`/`[break]`; speaking the tag aloud is a
+        # bug, so cues are removed and a pause becomes a sentence break.
+        text = speakable_text(text, keep_cues=False)
 
         options: dict[str, str] = {}
         if pitch_percent is not None and pitch_percent != 0:
@@ -105,7 +130,7 @@ class PiperTTSEngine:
     licensed = True  # Local execution, no licensing concerns
 
     # Voice mapping from our IDs to Piper voice names
-    VOICE_MAP = {
+    VOICE_MAP: ClassVar[dict[str, str]] = {
         # English voices
         "en-US-AndrewMultilingualNeural": "en_US-lessac-medium",
         "en-US-EmmaMultilingualNeural": "en_US-amy-medium",
@@ -127,7 +152,9 @@ class PiperTTSEngine:
 
     def _resolve_voice(self, voice: str) -> str:
         """Map our voice ID to Piper voice name."""
-        return self.VOICE_MAP.get(voice, self.VOICE_MAP.get(voice.split("-")[0], "en_US-lessac-medium"))
+        return self.VOICE_MAP.get(
+            voice, self.VOICE_MAP.get(voice.split("-")[0], "en_US-lessac-medium")
+        )
 
     def _ensure_voice(self, voice_name: str) -> Path:
         """Download Piper voice if not present."""
@@ -158,7 +185,9 @@ class PiperTTSEngine:
                 import urllib.request
                 urllib.request.urlretrieve(url, dest)
             except Exception as e:
-                raise TTSError(f"failed to download Piper voice {voice_name}{ext}: {e}")
+                raise TTSError(
+                    f"failed to download Piper voice {voice_name}{ext}: {e}"
+                ) from e
 
         return onnx_path
 
@@ -169,6 +198,9 @@ class PiperTTSEngine:
         *,
         pitch_percent: int | None = None,
     ) -> Synthesis:
+        # Piper would read `[excited]` out loud; cues are not words.
+        text = speakable_text(text, keep_cues=False)
+
         voice_name = self._resolve_voice(voice)
         model_path = self._ensure_voice(voice_name)
 
@@ -201,7 +233,7 @@ class PiperTTSEngine:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await proc.communicate()
+            _stdout, stderr = await proc.communicate()
 
             if proc.returncode != 0:
                 raise TTSError(f"Piper failed: {stderr.decode()}")
@@ -280,7 +312,7 @@ class FallbackTTSEngine:
                 synthesis = await engine.synthesize(
                     text, voice, pitch_percent=pitch_percent
                 )
-            except Exception as exc:  # noqa: BLE001 - any engine failure falls through
+            except Exception as exc:
                 failures.append(f"{type(engine).__name__}: {type(exc).__name__}: {exc}")
                 continue
             self._active = index
@@ -294,6 +326,7 @@ def build_tts_engine(
     require_licensed: bool | None = None,
     azure_key: str | None = None,
     azure_region: str | None = None,
+    fish_options: FishOptions | None = None,
 ) -> TTSEngine:
     """Select the engines in `TTS` that can start, in preference order.
 
@@ -317,6 +350,7 @@ def build_tts_engine(
 
     skipped: list[str] = []
     candidates: list[TTSEngine] = []
+    fish: FishOptions | None = fish_options
     for name in names:
         if name == "edge":
             if require:
@@ -333,6 +367,19 @@ def build_tts_engine(
                 continue
             skipped.append("azure (AZURE_SPEECH_KEY/AZURE_SPEECH_REGION unset)")
             continue
+        if name == "fish":
+            if fish is None:
+                # Imported lazily so an install without the adapter still starts.
+                from .fish_tts import fish_options_from_env
+
+                fish = fish_options_from_env()
+            if fish.api_key:
+                from .fish_tts import FishTTSEngine
+
+                candidates.append(FishTTSEngine(fish))
+                continue
+            skipped.append("fish (FISH_API_KEY unset)")
+            continue
         if name == "piper":
             try:
                 # Check if piper binary exists
@@ -340,7 +387,7 @@ def build_tts_engine(
                     candidates.append(PiperTTSEngine())
                     continue
                 skipped.append("piper (binary not found, install with: pip install piper-tts)")
-            except Exception as exc:  # noqa: BLE001 - a broken install is skippable
+            except Exception as exc:
                 skipped.append(f"piper ({exc})")
             continue
         if name == "indicf5":

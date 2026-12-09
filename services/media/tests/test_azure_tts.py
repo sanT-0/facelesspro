@@ -208,6 +208,27 @@ def test_synthesizes_ssml_and_converts_word_boundaries() -> None:
     assert synthesizer.config.output_format == _OutputFormat.Audio24Khz96KBitRateMonoMp3
 
 
+def test_a_directive_never_reaches_the_ssml() -> None:
+    """Azure would read `[excited]` aloud; the cue must be removed first."""
+    _Config.events = [
+        _Event("We", 0, 200),
+        _Event("won", 200, 200),
+        _Event("Next", 400, 200),
+    ]
+
+    run(
+        _engine().synthesize(
+            "[excited] We won! [break] Next.", "en-US-EmmaMultilingualNeural"
+        )
+    )
+
+    ssml = _Synthesizer.instances[-1].ssml
+    assert ssml is not None
+    assert "[excited]" not in ssml
+    assert "[break]" not in ssml
+    assert "We won! Next." in ssml
+
+
 def test_ssml_escapes_author_text_and_omits_zero_pitch() -> None:
     _Config.events = [_Event("a", 0, 200), _Event("b", 200, 200), _Event("c", 400, 200)]
     run(_engine().synthesize("a & b < c", "ta-IN-PallaviNeural", pitch_percent=0))
@@ -230,7 +251,7 @@ def test_overlapping_word_events_are_normalised() -> None:
     assert first.start_ms == 100
     assert first.end_ms == 600
     assert second.start_ms == 600
-    assert second.end_ms == 600
+    assert second.end_ms == 601
     assert first.end_ms <= second.start_ms
 
 

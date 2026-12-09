@@ -22,6 +22,7 @@
  * Pure: no I/O, no clock, no network.
  */
 
+import { stripDirectives } from './directives';
 import { expandNumbersContextual } from './numbers';
 import { splitSentences } from './sentences';
 
@@ -71,7 +72,10 @@ const EDGE = /^[\p{P}\p{S}\p{Z}]+|[\p{P}\p{S}\p{Z}]+$/gu;
  */
 export function spokenWordTokens(text: string): string[] {
   const words: string[] = [];
-  for (const token of text.split(/\s+/u)) {
+  // A voice directive (`[excited]`, `[break]`) is an instruction, not a spoken
+  // word: counting it would inflate the duration and, worse, tip a Tamil script
+  // into `mixed` because the tag is Latin.
+  for (const token of stripDirectives(text).split(/\s+/u)) {
     const word = token.replace(EDGE, '');
     if (word.length > 0) words.push(word);
   }
@@ -101,8 +105,9 @@ export function estimateDuration(text: string, options: DurationOptions = {}): D
   let mixedWords = 0;
   // Digits become the words the engine will speak; `mixed` is left for numbers
   // too large to spell (`MAX_SAFE` in `numbers.ts`) and anything else with no
-  // script at all.
-  const spoken = expandNumbersContextual(text);
+  // script at all. Cues are removed first: `[break]` is not a sentence, a word
+  // or a pause the estimate should charge for.
+  const spoken = stripDirectives(expandNumbersContextual(text));
   for (const word of spokenWordTokens(spoken)) {
     if (TAMIL.test(word)) taWords += 1;
     else if (LATIN.test(word)) enWords += 1;

@@ -13,6 +13,16 @@ export type { LexiconOverrides, TanglishData } from './lexicon';
 export { hasOverrides, parseOverrides, segmentWithOverrides } from './overrides';
 export type { OverrideSegmentation, ParsedOverrides } from './overrides';
 export {
+  DIRECTIVE_PATTERN,
+  directiveKey,
+  directiveKind,
+  hasDirectives,
+  parseDirectives,
+  speakableText,
+  stripDirectives,
+} from './directives';
+export type { Directive, DirectiveKind, SpeakableOptions } from './directives';
+export {
   DEFAULT_TRANSLITERATION,
   TRANSLITERATION_DATA,
   createTransliterationDict,

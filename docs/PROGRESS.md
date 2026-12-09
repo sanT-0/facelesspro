@@ -2391,6 +2391,9 @@ file stays the single "what is actually true today" view.
 | 2026-11-28 | Visual quality enhancer + Cloudflare Images integration | Added `enhanceVisualCue()` in `apps/worker/src/planner/heuristic.ts` that enriches raw `Visual:` cues with cinematic/anime/vector terms based on art style's `medium` (Cinematic: "cinematic lighting, volumetric fog, depth of field, 8k"; Anime: "cel shaded, vibrant colors"; Clean Minimal: "clean vector illustration, crisp edges"). Context-aware: close-up → shallow DoF, night → low-key lighting, sunrise → golden hour, action → motion blur. Cloudflare adapter fixed: removed seed param (causes 400), added seed to prompt for deterministic results (`--seed N`), returns request seed for validation. Seed validation in postprocess updated to skip for Cloudflare. Cloudflare capabilities set to `seed: true`. **Gate: 1652 tests pass.** **Observed:** Cloudflare working when quota available (video aca0aa8e: 37MB vs 9MB procedural), but free tier quota (10k neurons/day) exhausted after ~2 videos → falls back to procedural. **Assumed:** for production use, need Cloudflare Workers Paid plan or local ComfyUI for unlimited generations.
 | 2026-11-28 | Visual quality: production prompt enhancer + art style medium in planner | The procedural fallback (geometric shapes) was the only image source without GPU/credentials. Added `enhanceVisualCue()` in `apps/worker/src/planner/heuristic.ts` that enriches raw `Visual:` cues with cinematic/anime/vector terms based on the art style's `medium` (now passed via `PlanStyle.medium` from the stored profile). Cinematic gets "cinematic lighting, volumetric fog, depth of field, 8k"; Anime gets "cel shaded, vibrant colors, detailed linework"; Clean Minimal gets "clean vector illustration, crisp edges". Also adds context-aware terms: close-up → shallow DoF, wide → establishing shot, night → low-key lighting, sunrise → golden hour, action → motion blur. Updated `planStyleFromProfile()` to include `medium` from the art style profile. Gate: typecheck + lint clean, **130 files / 1652 unit tests** (10 new `enhanceVisualCue` tests). **Observed:** with a real image model (ComfyUI/Cloudflare/Pollinations), the same `Visual:` cues now produce production-quality prompts. Without a model, procedural remains the floor — run ComfyUI on `:8188` or add Cloudflare/Pollinations credentials for actual renders. **Assumed:** the seeded art styles (Cinematic, Clean Minimal, Vibrant Anime) cover the main aesthetics; custom art styles from reference videos (P3) can add more. |
 | 2026-11-29 | Production-script parser fixed for single-line scene prompts; Piper Tamil voice fixed; first end-to-end Pollinations video ✅ | See summary below. |
+| 2026-11-29 | Fish Audio licensed TTS adapter (`TTS=fish`) | New adapter `services/media/app/fish_tts.py` (`FishTTSEngine`, `licensed=True`): calls `POST /v1/tts/stream/with-timestamp` (SSE) with `Authorization: Bearer <FISH_API_KEY>` and a `model` header (`s2.1-pro-free` free tier, `s2.1-pro` paid). Word timings come from the stream's **cumulative** alignment snapshot per `chunk_seq`: `segments[].start/end` are seconds relative to that chunk and `chunk_audio_offset_sec` moves them onto the whole-audio timeline; a newer snapshot for the same `chunk_seq` replaces the older one. No alignment → fall back to plain `POST /v1/tts` and spread the words over the **measured** audio duration (`FISH_ESTIMATE_TIMINGS=1` default, `0` = fail). `reference_id` is **optional**: with no `FISH_REFERENCE_ID`/`FISH_VOICE_MAP` the request omits it and Fish speaks with its default voice, so an API key alone enables the engine. Fish has **no pitch control**, so the product pitch slider maps to `prosody.speed`, clamped to 0.5–2.0. Transport is the standard library (`urllib.request`) and is injected, so **no new pip dependency** and the unit suite never touches the network. `build_tts_engine()` gained a `fish` branch; `licensed=True` so `TTS_REQUIRE_LICENSED=1` accepts it; default chain is now `fish,edge,azure,indicf5,piper` (a key upgrades quality, no-key behaviour is unchanged). `normalise_words()` moved into `app/tts.py` and is now shared by azure + fish. 24 new unit tests (`services/media/tests/test_fish_tts.py`) + 4 chain tests. Docs updated: `05` engines table + Fish section, `06` §1.3, `11` engine table + voices/consent, `THIRD_PARTY_NOTICES.md` (service + no-SDK note), `.env.example`, `docker-compose.yml`. **Observed:** the Fish docs describe the SSE frames, the `model` header enum, the optional `reference_id`, the 0.5–2.0 `prosody.speed` range and the 401/402/429 error codes; all of that is encoded in the adapter and its fakes. **Assumed:** a live Fish key has **not** been exercised yet — every behaviour above is proven only against the fake transport; a real account may bill, may reject the free model, and may return alignments in a shape the docs only sketch. Live test still needs adding behind `RUN_LIVE=1`. |
+| 2026-11-29 | Pre-existing red gate repaired: voice-catalogue expectations + ruff findings | Commit `c539087` ("update UI & UX") changed `services/media/app/voices.py` (dropped the `pallavi` **pair**, added `brian`/`kishore`/`surya`/`anbu` pairs and five edge voices, moved `DEFAULT_PAIR_ID` from `valluvar` to `andrew`) but left `services/media/tests/test_voices.py` and `docs/05` stale — **8 failing tests at HEAD**. Repaired the expectations to match the committed catalogue (the withdrawn `pallavi` pair keeps its *voice*; `kishore` is now a paired ta-LK speaker) and updated the `docs/05` §3.5 pairs table. **No product behaviour changed.** Separately, `services/media/app/tts.py` had **9 ruff findings at HEAD** (import order, two unused imports, `RUF012` mutable class attribute, `E501`, `B904`, `RUF059`, two stale `# noqa: BLE001`) because the ruff config drifted from the source; all fixed. **Observed:** `git show HEAD:services/media/app/tts.py` reproduced the same 9 findings, so they were pre-existing, not introduced by the Fish work. **Assumed:** the voice catalogue in `c539087` is the intended one — the fix follows the committed code, and if the owner wanted `pallavi` as a pair back, that is a catalogue decision, not a test decision. |
+| 2026-11-30 | Bracket voice directives + Fish caption-text repair | Inline `[excited]` / `[laughing]` / `[whispering]` / `[break]` cues are now a shared, engine-agnostic grammar: `packages/core/src/directives.ts` + the Python twin `services/media/app/directives.py` (identical example strings in both suites). A tag is punctuation, never a word — `segmenter.ts` tokenizes it as one separator (so a Tamil sentence with an English cue stays one run and one prosody), and `transliterate.ts` no longer rewrites `[excited]` as `[எxசிடெட்]`. Fish gets the cues verbatim; edge/azure/piper strip them and turn a pause into `.` so no engine ever says "excited" or "break" out loud; captions, duration and word counts use `stripDirectives`. **Live Fish probe (2026-11-30)** showed the alignment drops punctuation, Tamil combining marks and sub-word units (`வணக்கம்!` → `வணக`+`கம`), so `_repair_word_text()` reconstructs caption text from the cue-stripped script, merges adjacent spans only when they touch, and keeps Fish's own text when the two disagree (e.g. `normalize=True` rewrites `500`). Live probe now returns `வணக்கம்`, `நண்பர்களே!`, `இது`, `ஒரு`, `சோதனை.` with no cue words. Tests: +22 core directive tests, +18 Python directive tests, +8 Fish repair/cue tests, +1 edge, +1 azure, +1 piper adapter test, +2 duration/language-plan tests. `npm run gate` **133 files / 1696 tests**; media pytest **206 passed, 4 skipped**; ruff clean. **Observed:** live Fish returns real audio and alignment; `[break]` produces a real ~1 s gap; tags never appear in `segments`. **Assumed:** other engines' own sentence pauses are an adequate substitute for an exact pause length; the repair is best-effort on alignment shapes the docs only sketch. |
 
 ## 2026-11-29 Summary
 
@@ -2411,3 +2414,137 @@ Submitted the police production script via `POST /v1/ai-videos-v3` (Tamil, 5 sec
 - Total pipeline ~3 min; images display cinematic enriched prompts with palette/style/negative clauses.
 
 **Gate: 132 files / 1671 unit tests; media pytest 154 passed, 4 skipped.**
+
+---
+
+## 2026-11-29 (cont.) — Fish Audio TTS provider
+
+The user asked for **Fish Audio** so their existing Fish Audio API key can narrate videos.
+
+### What was built
+
+`services/media/app/fish_tts.py` — a new `TTSEngine` implementation that slots into the existing
+`FallbackTTSEngine` chain. It is a `licensed=True` engine, so it satisfies
+`TTS_REQUIRE_LICENSED=1` alongside Azure.
+
+**Endpoint + auth (observed from https://docs.fish.audio):**
+
+- `POST https://api.fish.audio/v1/tts/stream/with-timestamp` — `text/event-stream`. Each event
+  carries `audio_base64` (one chunk) and an `alignment` object.
+- `POST https://api.fish.audio/v1/tts` — plain audio, no timings. Used as the fallback.
+- `Authorization: Bearer <FISH_API_KEY>`; the **model is a request header**, not a body field
+  (`s2.1-pro-free` free tier, `s2.1-pro` paid, server default `s2.1-pro`).
+
+**Word timings (the part that matters for captions):**
+
+`alignment` is a **cumulative snapshot** for one text chunk, not a delta. The adapter keys
+snapshots by `chunk_seq` and lets a newer snapshot replace the older one. Each segment's
+`start`/`end` are seconds **relative to that chunk**, so `chunk_audio_offset_sec` is added to
+put them on the whole-audio timeline. The result is then normalised (monotonic, non-overlapping)
+by the shared `normalise_words()` that Azure now uses too.
+
+**Fallback:** if Fish sends no alignment at all, the adapter retries the plain `/v1/tts`
+endpoint and spreads the words over the **measured** audio duration (ffprobe), proportional to
+word length. `FISH_ESTIMATE_TIMINGS=0` turns that into a hard failure instead.
+
+**Two product decisions that changed the shape of the integration:**
+
+1. **`reference_id` is optional.** The quickstart shows a plain `POST /v1/tts` with no
+   `reference_id`, so Fish speaks with its default voice. The adapter therefore omits the field
+   unless `FISH_REFERENCE_ID` (fallback) or `FISH_VOICE_MAP` (per catalogue voice) names one —
+   **an API key alone is enough to enable the engine.**
+2. **Fish has no pitch control.** The product's pitch slider is mapped onto `prosody.speed`
+   (Fish's only rate knob), clamped to the documented 0.5–2.0 range. On this engine the slider
+   is a rate control, not a timbre control, and `docs/05` says so.
+
+**No new dependency.** The HTTP call uses `urllib.request` from the standard library, and the
+transport is injected so the unit suite never touches the network.
+
+### Tests
+
+`services/media/tests/test_fish_tts.py` — 24 unit tests with a fake transport: stream audio +
+word timings, latest-snapshot-wins, chunk offset → global timings, overlapping-segment
+normalisation, 401/402/429 → `TTSError`, empty audio → error, missing alignment → estimated
+fallback (and refusal when `FISH_ESTIMATE_TIMINGS=0`), plain-endpoint fallback on 404,
+voice-map/reference resolution, no `reference_id` when unset, request headers/body, pitch →
+`prosody.speed`, missing key → `FishConfigurationError`, env parsing and its rejections.
+Plus 4 chain tests in `services/media/tests/test_tts.py` (fish selected with a key, skipped
+without, satisfies the licensed requirement, fails closed without a key).
+
+### Still open
+
+- **Live Fish was verified on 2026-11-30** (superseding the "no live call" note above): the real
+  `FISH_API_KEY` in `.env` returns WAV audio plus alignment, and the alignment drops punctuation,
+  Tamil combining marks and sub-word units — the caption-repair work below exists because of it.
+  A `RUN_LIVE=1` test is still to be added; the live check so far is a hand-run probe.
+- **The local `.env` now has `FISH_API_KEY`, `FISH_REFERENCE_ID` and
+  `TTS=fish,edge,piper,azure,indicf5`** (fish first, or it is not used). The key never travels
+  through Git.
+- **Fish does not fix the images.** Pollinations is returning HTTP 402 ("Balance too low"), so
+  the worker falls back to procedural. Set `IMAGE=cloudflare,pollinations,procedural` (the
+  Cloudflare credentials are already present) or run ComfyUI locally.
+
+---
+
+## 2026-11-30 — Bracket voice directives (emotion, sound, pause)
+
+The user asked for Fish-style cues: "`[excited]`, `[laughing]` and `[whispering]` set emotion and
+sounds. `[break]` adds a pause."
+
+### The grammar is shared, and it is not a word
+
+`packages/core/src/directives.ts` (TS) and `services/media/app/directives.py` (the media
+service's twin) parse the same grammar. Both suites pin the same example strings, so the two
+cannot drift without a red test.
+
+- A tag is `[`, 1–64 characters that are not a bracket or a newline, `]`.
+- A tag whose normalised value is `break`, `long-break`, `long break`, `pause`, `short pause` or
+  `long pause` is a **pause**; every other tag is a free-form **cue** (Fish S2 accepts
+  `[whispers sweetly]`, `[tired, end of a long shift]`).
+- `[[ta:…]]` / `[[en:…]]` overrides are excluded from the grammar.
+
+Two consequences are load-bearing:
+
+1. **The segmenter treats a tag as one separator token.** Before this, `[excited]` was a Latin
+   word inside a Tamil sentence, so the sentence became ta → en → ta: two seams and two prosody
+   resets in the middle of one sentence. It is now one Tamil run.
+2. **The transliterator leaves a tag alone.** `[excited]` used to reach the engine as
+   `[எxசிடெட்]`, which is neither a cue nor a word.
+
+### Which engine does what with a cue
+
+- `fish` — cues pass through unchanged; Fish reads emotion, sound and `[break]` natively. A live
+  probe measured ~1.04 s for a `[break]`.
+- `edge`, `azure`, `piper` — cues are removed; a pause becomes `.` (unless the author already
+  ended a sentence there) so the engine's own prosody supplies the beat. No engine ever says
+  "excited" or "break" out loud.
+- captions, duration estimate, word counts — cues removed with `stripDirectives()`.
+
+### Fish's alignment drops text, so captions are repaired
+
+The live probe confirmed what Fish's docs only warn about: the alignment segments do not match
+the input. `வணக்கம்!` arrived as `வணக` + `கம`; `சோதனை` as `ச` + `தன`; `ஒலிப்பதன்` as `ஒல` +
+`ப` + `பதன`. Punctuation was absent everywhere. Captions read the segment text verbatim, so the
+screen would have shown `வணககம`.
+
+`_repair_word_text()` matches each segment's letters left-to-right against the cue-stripped
+script, extends the span over trailing combining marks (`Mn`/`Mc`) and punctuation, and merges
+adjacent spans **only when they touch** in the source — Tamil words are space-separated, so a
+gap is a real word boundary. When the two disagree (Fish's `normalize=True` rewrites `500` as
+`five hundred`), it returns nothing and the adapter keeps Fish's own text rather than invent a
+span. Tags are stripped before both the repair and the estimated-timings fallback, so a cue is
+never a caption word.
+
+The duration estimate and language plan strip cues too (`spokenWordTokens` in
+`packages/core/src/duration.ts`): `[excited]` is Latin script, so counting it would tip a Tamil
+line to `mixed`, and `[break]` was briefly becoming a second sentence (an extra 300 ms).
+
+### Observed vs assumed
+
+- **Observed:** the live key works; real WAV + alignment come back; tags are not spoken and never
+  appear in `segments`; `[break]` is a real pause; the repaired probe now reads `வணக்கம்`,
+  `நண்பர்களே!`, `இது`, `ஒரு`, `சோதனை.`.
+- **Assumed:** the other engines' sentence pause is an acceptable stand-in for an exact pause
+  length, and the repair is best-effort for alignment shapes the docs only sketch.
+- **Not done:** no `RUN_LIVE=1` Fish test yet (the probe above is hand-run), and nothing is
+  committed — the working tree holds every change.
