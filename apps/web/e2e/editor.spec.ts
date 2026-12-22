@@ -163,6 +163,7 @@ test('editor draws the narration waveform and scrubs the playhead', async ({ pag
   });
   expect(waveformPixels).toBeGreaterThan(500);
 
+  await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
@@ -259,4 +260,51 @@ test('editor says when the caption track is not ready yet', async ({ page }) => 
 
   await expect(page.getByText('Captions are not ready yet.')).toBeVisible();
   await expect(page.locator('.caption-cue')).toHaveCount(0);
+});
+
+test('editor loads the OTIO timeline, trims a clip and saves it', async ({ page }) => {
+  await installFakeApi(page, { completeAfter: 1 });
+  await signInAs(page, API_KEY);
+
+  await page.goto(`/editor?id=${VIDEO_ID}`);
+
+  await expect(page.locator('.otio-track')).toHaveCount(3);
+  await expect(page.locator('.otio-track[data-track-kind="Video"] .otio-clip')).toHaveCount(2);
+
+  const duration = page.locator('[data-otio-duration="0"]');
+  await expect(duration).toHaveValue('3.2');
+  await duration.fill('1.0');
+  await duration.evaluate((element) => (element as HTMLInputElement).blur());
+  await expect(page.locator('#timeline-save-status')).toContainText('Unsaved changes');
+
+  const saveRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith(`/v1/videos/${VIDEO_ID}/timeline`),
+  );
+  await page.getByRole('button', { name: 'Save timeline' }).click();
+
+  const body = JSON.parse((await saveRequest).postData() ?? '{}') as {
+    timeline?: {
+      duration?: { value: number; rate: number };
+      tracks?: Array<{ kind: string; children: Array<{ source_range: { start_time: { value: number } ; duration: { value: number } } }> }>;
+    };
+  };
+  const videoTrack = body.timeline?.tracks?.find((track) => track.kind === 'Video');
+  expect(videoTrack?.children[0]?.source_range.duration.value).toBeCloseTo(30, 1);
+  expect(videoTrack?.children[1]?.source_range.start_time.value).toBeCloseTo(30, 1);
+  expect(body.timeline?.duration?.value).toBeCloseTo(126, 1);
+
+  await expect(page.locator('#timeline-save-status')).toContainText('Timeline saved');
+  await expect(page.locator('.otio-clip-video').first()).toContainText('1.0s');
+});
+
+test('editor says when the OTIO timeline is not ready yet', async ({ page }) => {
+  await installFakeApi(page, { completeAfter: 1, timeline: false });
+  await signInAs(page, API_KEY);
+
+  await page.goto(`/editor?id=${VIDEO_ID}`);
+
+  await expect(page.getByText('Timeline is not ready yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save timeline' })).toBeDisabled();
 });

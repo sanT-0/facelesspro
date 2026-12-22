@@ -4,7 +4,7 @@
 
 **Do not open a public issue.** Use GitHub's private reporting:
 
-**Security → Advisories → [Report a vulnerability](https://github.com/sanT-0/facelesspro/security/advisories/new)**
+**Security → Advisories → [Report a vulnerability](https://github.com/synthosh/facelesspro/security/advisories/new)**
 
 That opens a private advisory visible only to you and the maintainer. If GitHub's flow is not
 available to you, email **santhoshsankar599@gmail.com** with the subject `facelesspro security`.

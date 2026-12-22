@@ -7,7 +7,7 @@
  * cursor promises work nobody will run.
  */
 
-import { beginCancel, beginRecaption, beginRedraw, beginRender, beginRetry, beginRevocal, databaseFor } from '@facelesspro/db';
+import { beginCancel, beginRecaption, beginRedraw, beginRender, beginRetry, beginRevocal, beginTimeline, databaseFor } from '@facelesspro/db';
 import type { createDb, Database } from '@facelesspro/db';
 import { enqueueStep } from '@facelesspro/queue';
 
@@ -18,6 +18,7 @@ import type {
   QueueRender,
   QueueRetry,
   QueueRevocal,
+  QueueTimeline,
 } from './videos';
 
 type Pool = ReturnType<typeof createDb>['pool'];
@@ -163,6 +164,17 @@ export function createQueueRecaption(
         );
       }
       return result;
+    });
+  };
+}
+
+export function createQueueTimeline(
+  pool: Pool,
+  _getBoss: () => Promise<Boss>,
+): QueueTimeline {
+  return async (input) => {
+    return withTransaction(pool, async (txDb) => {
+      return beginTimeline(txDb, input);
     });
   };
 }

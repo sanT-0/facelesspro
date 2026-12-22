@@ -1,5 +1,6 @@
 import {
   captionJsonExportSchema,
+  otioTimelineSchema,
   type CaptionTemplateRow,
   type NarrationRow,
 } from '@facelesspro/contracts';
@@ -17,6 +18,7 @@ import {
   type PersistCaptions,
   type PersistCaptionsInput,
   type StoreCaptionArtifacts,
+  type TimelineSources,
 } from './create-captions';
 
 const VIDEO_ID = '11111111-1111-4111-8111-111111111111';
@@ -102,6 +104,7 @@ function video(
     editor_seen_at: null,
     created_at: NOW,
     updated_at: NOW,
+    timeline: null,
   };
 }
 
@@ -181,6 +184,7 @@ interface DepsOptions {
   persist?: PersistCaptions;
   complete?: CompleteProject;
   unitCost?: number;
+  timelineSources?: TimelineSources | null;
 }
 
 function deps(options: DepsOptions = {}) {
@@ -206,15 +210,17 @@ function deps(options: DepsOptions = {}) {
     vi.fn<CompleteProject>(async () => {
       events.push('complete');
     });
+  const loadTimelineSources = vi.fn(async () => options.timelineSources ?? null);
   const work = createCreateCaptionsWork({
     findTemplate,
     loadNarration,
+    loadTimelineSources,
     storeCaptionArtifacts: store,
     persistCaptions: persist,
     completeProject: complete,
     subtitleUnitCost: options.unitCost ?? 20,
   });
-  return { work, findTemplate, loadNarration, store, persist, complete, events };
+  return { work, findTemplate, loadNarration, loadTimelineSources, store, persist, complete, events };
 }
 
 function utf8(artifact: CaptionArtifact): string {
@@ -281,6 +287,56 @@ describe('createCreateCaptionsWork', () => {
       unitCost: 20,
     });
     expect(advance).toHaveBeenCalledOnce();
+  });
+
+  it('writes an OTIO timeline with still, narration and caption tracks for the editor', async () => {
+    const sources: TimelineSources = {
+      scenes: [
+        {
+          idx: 0,
+          startMs: 0,
+          endMs: 1_200,
+          imageKey: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/frames/0001.png`,
+        },
+        {
+          idx: 1,
+          startMs: 1_200,
+          endMs: 2_400,
+          imageKey: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/frames/0002.png`,
+        },
+      ],
+      narrationKey: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/audio/narration.mp3`,
+    };
+    const row = video({
+      artStyleId: STYLE_ID,
+      script: SCRIPT,
+      captions: true,
+      captionTemplateId: template.id,
+      render: false,
+    });
+    const { work, loadTimelineSources, complete } = deps({ timelineSources: sources });
+    const { context, mockSet } = harness(row);
+
+    await work(context);
+
+    expect(loadTimelineSources).toHaveBeenCalledWith(context.db, {
+      videoId: VIDEO_ID,
+      narrationAssetId: AUDIO_ASSET_ID,
+    });
+    expect(complete).toHaveBeenCalledOnce();
+    const patch = (mockSet.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    const timeline = otioTimelineSchema.parse(patch.timeline);
+    expect(timeline.tracks.map((track) => track.kind)).toEqual(['Video', 'Audio', 'Subtitle']);
+    expect(timeline.duration).toEqual({ value: 72, rate: 30 });
+    expect(timeline.tracks[0]?.children.map((child) => child.media_reference.external_url)).toEqual([
+      sources.scenes[0]!.imageKey,
+      sources.scenes[1]!.imageKey,
+    ]);
+    expect(timeline.tracks[0]?.children[1]?.source_range.start_time).toEqual({ value: 36, rate: 30 });
+    expect(timeline.tracks[1]?.children[0]?.media_reference.external_url).toBe(sources.narrationKey);
+    expect(timeline.tracks[2]?.children[0]?.media_reference.external_url).toBe(
+      `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/captions.json`,
+    );
   });
 
   it('uses Bold Tamil as the temporary default until workspace preferences exist', async () => {

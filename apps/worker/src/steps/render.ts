@@ -19,6 +19,7 @@ import {
   createQuizVideoRequestSchema,
   createRobloxVideoRequestSchema,
   narrationRowSchema,
+  otioTimelineSchema,
   sceneMotionSchema,
   sceneRowSchema,
   videoRowSchema,
@@ -442,10 +443,17 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
       return;
     }
 
-    const timeline = assertTimeline(sceneRows, parsedNarration.data);
+    const fromOtio =
+      row.data.timeline === null || row.data.timeline === undefined
+        ? null
+        : timelineFromOtio(row.data.timeline, row.data.workspace_id, sceneRows);
+    const sceneTimeline = fromOtio === null ? assertTimeline(sceneRows, parsedNarration.data) : null;
+    const durationMs = fromOtio?.durationMs ?? parsedNarration.data.duration_ms;
 
     const assetIds = [
-      ...timeline.map((scene) => scene.imageAssetId),
+      ...sceneRows
+        .map((scene) => scene.image_asset_id)
+        .filter((id): id is string => id !== null && id !== undefined),
       parsedNarration.data.asset_id,
       ...(backgroundAssetId ? [backgroundAssetId] : []),
       ...questionAssetIds,
@@ -460,6 +468,16 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
       'audio',
       'narration',
     );
+    const assetIdByKey = new Map([...assets.values()].map((stored) => [stored.key, stored.id]));
+    const timeline: TimelineScene[] =
+      sceneTimeline ??
+      fromOtio!.children.map((child, index) => {
+        const imageAssetId = assetIdByKey.get(child.imageKey);
+        if (imageAssetId === undefined) {
+          throw new StepFailure('internal', `timeline clip ${index} has no stored image asset`);
+        }
+        return { imageAssetId, durationMs: child.durationMs, motion: child.motion };
+      });
     const images = timeline.map((scene, index) =>
       requireAsset(assets, scene.imageAssetId, row.data.workspace_id, 'image', `scene ${index}`),
     );
@@ -598,10 +616,10 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
         `encoder returned ${result.width}x${result.height}@${result.fps} instead of ${expected.width}x${expected.height}@${options.frameRate}`,
       );
     }
-    if (result.durationMs !== parsedNarration.data.duration_ms) {
+    if (result.durationMs !== durationMs) {
       throw new StepFailure(
         'internal',
-        `encoder duration ${result.durationMs}ms does not match the master ${parsedNarration.data.duration_ms}ms`,
+        `encoder duration ${result.durationMs}ms does not match the expected ${durationMs}ms`,
       );
     }
 
@@ -614,7 +632,7 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
       throw new StepFailure('internal', 'thumbnail extractor returned an empty image');
     }
 
-    const minutes = parsedNarration.data.duration_ms / 60_000;
+    const minutes = durationMs / 60_000;
     const billedUnitCost = options.frameRate === 60 ? unitCost * 2 : unitCost;
 
     ctx.observe({
@@ -630,7 +648,7 @@ export function createCreateRenderWork(deps: CreateRenderWorkDeps = {}): StepBod
         resolution: options.resolution,
         fps: options.frameRate,
         format: options.format,
-        durationMs: parsedNarration.data.duration_ms,
+        durationMs,
         render: {
           key: renderStorageKey,
           bytes: result.bytes,
@@ -847,6 +865,70 @@ interface TimelineScene {
   readonly imageAssetId: string;
   readonly durationMs: number;
   readonly motion: RenderMotion;
+}
+
+interface OtioRenderTimeline {
+  readonly children: readonly {
+    readonly imageKey: string;
+    readonly durationMs: number;
+    readonly motion: RenderMotion;
+  }[];
+  readonly durationMs: number;
+}
+
+/**
+ * Read the editor-saved OTIO timeline. Video children are the source of truth
+ * for order, duration and motion; legacy videos without a timeline fall back
+ * to scene rows.
+ */
+function timelineFromOtio(
+  raw: unknown,
+  workspaceId: string,
+  sceneRows: readonly SceneRow[],
+): OtioRenderTimeline {
+  const parsed = otioTimelineSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new StepFailure('internal', 'stored timeline does not match the OTIO contract', {
+      cause: parsed.error,
+    });
+  }
+  const videoTrack = parsed.data.tracks.find((track) => track.kind === 'Video');
+  if (videoTrack === undefined) {
+    throw new StepFailure('internal', 'stored timeline has no Video track');
+  }
+  const prefix = `ws/${workspaceId}/`;
+  const children = videoTrack.children.map((child, index) => {
+    const imageKey = child.media_reference.external_url;
+    if (!imageKey.startsWith(prefix)) {
+      throw new StepFailure(
+        'internal',
+        `timeline clip ${index} references media outside this workspace`,
+      );
+    }
+    const durationMs = Math.round(
+      (child.source_range.duration.value / child.source_range.duration.rate) * 1000,
+    );
+    if (!Number.isFinite(durationMs) || durationMs <= 0) {
+      throw new StepFailure('internal', `timeline clip ${index} has an invalid duration`);
+    }
+    const meta = child.metadata;
+    const sceneIdx =
+      meta !== undefined && typeof meta.sceneIdx === 'number' && Number.isInteger(meta.sceneIdx)
+        ? meta.sceneIdx
+        : index;
+    const scene = sceneRows[sceneIdx];
+    let motion: RenderMotion = 'kenburns-in';
+    if (scene !== undefined) {
+      const candidate = (scene.motion as Record<string, unknown>).preset;
+      const parsedMotion = sceneMotionSchema.safeParse(candidate);
+      if (parsedMotion.success) motion = parsedMotion.data;
+    }
+    return { imageKey, durationMs, motion };
+  });
+  return {
+    children,
+    durationMs: children.reduce((sum, child) => sum + child.durationMs, 0),
+  };
 }
 
 /**

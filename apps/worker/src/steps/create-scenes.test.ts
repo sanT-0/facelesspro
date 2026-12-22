@@ -221,6 +221,7 @@ function video(
     editor_seen_at: null,
     created_at: NOW,
     updated_at: NOW,
+    timeline: null,
   };
 }
 

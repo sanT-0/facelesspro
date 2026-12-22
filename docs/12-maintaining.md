@@ -145,7 +145,7 @@ close it and say it can be reopened.
   it if it is vague. The PR body becomes the squash commit message; keep the observable-facts
   part.
 - **Wait for post-merge CI.** A green PR run does not prove the squash commit is green: the merge
-  base moved. `https://api.github.com/repos/sanT-0/facelesspro/actions/runs?branch=development&per_page=1`
+  base moved. `https://api.github.com/repos/synthosh/facelesspro/actions/runs?branch=development&per_page=1`
   or the Actions tab. If `development` goes red, fixing it is the next task, ahead of any feature.
 - Shadow the merge locally if the contributor's claim matters:
   `git fetch && git checkout -b review/pr-<n> origin/development && git cherry-pick -m 1 …`, or

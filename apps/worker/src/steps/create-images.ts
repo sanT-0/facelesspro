@@ -218,26 +218,6 @@ export function createCreateImagesWork(deps: CreateImagesWorkDeps): StepBody {
       throw new StepFailure('internal', 'stored request kind does not match the video kind');
     }
 
-    // Check for render: false - skip image generation for staged pipeline
-    const requestBody = row.data.request.body as Record<string, unknown> | undefined;
-    const renderFlag = requestBody?.render;
-    if (renderFlag === false) {
-      // When render is false, skip images AND mark video as completed (no render)
-      await ctx.transaction(async (tx) => {
-        await tx.db
-          .update(videoTable)
-          .set({
-            status: 'completed',
-            step: null,
-            error: null,
-            updated_at: sql`now()`,
-          })
-          .where(eq(videoTable.id, ctx.videoId));
-        await tx.fireWebhook('completed');
-      });
-      return;
-    }
-
     let profile: StyleProfile;
     let size: Size;
     let styleId: string;

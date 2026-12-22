@@ -6,6 +6,10 @@
  * `localStorage`.
  */
 
+import type { OtioTimeline } from '@facelesspro/contracts';
+
+export type { OtioTimeline } from '@facelesspro/contracts';
+
 const API_BASE = '/v1';
 
 let token: string | null = null;
@@ -150,6 +154,21 @@ export interface VideoPlan {
 
 export async function getVideoPlan(id: string): Promise<VideoPlan> {
   return apiJson<VideoPlan>(`/videos/${encodeURIComponent(id)}/plan`);
+}
+/** The editor's OTIO timeline, once `create-captions` has committed it. */
+export async function getVideoTimeline(id: string): Promise<OtioTimeline> {
+  return apiJson<OtioTimeline>(`/videos/${encodeURIComponent(id)}/timeline`);
+}
+
+/** Save editor changes. The API validates the OTIO shape and workspace keys. */
+export async function saveVideoTimeline(
+  id: string,
+  timeline: OtioTimeline,
+): Promise<void> {
+  await apiJson<{ ok: true }>(`/videos/${encodeURIComponent(id)}/timeline`, {
+    method: 'POST',
+    body: JSON.stringify({ timeline }),
+  });
 }
 
 export async function listArtStyles(): Promise<ArtStyle[]> {

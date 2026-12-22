@@ -33,6 +33,8 @@ export type PlannerAdapter = z.infer<typeof plannerAdapterSchema>;
 
 /** Image prompts are model input, so they are bounded like one. */
 export const MAX_IMAGE_PROMPT_CHARS = 1_000;
+/** Video prompts are model input, so they are bounded like one. */
+export const MAX_VIDEO_PROMPT_CHARS = 1_500;
 export const MAX_EMPHASIS_WORDS = 12;
 
 export const plannedSceneSchema = z

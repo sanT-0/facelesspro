@@ -21,14 +21,17 @@ import {
   getCaptionTemplates,
   getVideo,
   getVideoPlan,
+  getVideoTimeline,
   previewCaptions,
   redrawScene,
   renderVideo,
   revocalNarration,
+  saveVideoTimeline,
   updateCaptionStyle,
   type CaptionDocument,
   type CaptionSidecarFormat,
   type CaptionTemplate,
+  type OtioTimeline,
   type Video,
 } from '../api';
 import { stripDirectives } from '../directives';
@@ -155,6 +158,19 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
       </section>
 
       <section class="card">
+        <h2 class="card-title">Timeline clips</h2>
+        <div id="otio-timeline" class="mt-2">
+          <div class="text-muted">Loading timeline…</div>
+        </div>
+        <div class="mt-2">
+          <button class="btn btn-primary" id="timeline-save-btn" type="button" disabled>
+            Save timeline
+          </button>
+          <div id="timeline-save-status" class="status-line" role="status"></div>
+        </div>
+      </section>
+
+      <section class="card">
         <h2 class="card-title">Plan</h2>
         <div id="plan-panel" class="mt-2">
           <div class="text-muted">Loading plan…</div>
@@ -212,6 +228,9 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
   const editorStatus = container.querySelector('#editor-status')!;
   const scenesList = container.querySelector('#scenes-list') as HTMLElement;
   const timelineEl = container.querySelector('#timeline') as HTMLElement;
+  const otioTimelineEl = container.querySelector('#otio-timeline') as HTMLElement;
+  const timelineSaveBtn = container.querySelector('#timeline-save-btn') as HTMLButtonElement;
+  const timelineSaveStatus = container.querySelector('#timeline-save-status') as HTMLElement;
   const planPanel = container.querySelector('#plan-panel') as HTMLElement;
   const voicePlanEl = container.querySelector('#voice-plan') as HTMLElement;
   const captionsPanel = container.querySelector('#captions-panel') as HTMLElement;
@@ -224,6 +243,7 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
   const renarrateStatus = container.querySelector('#renarrate-status') as HTMLElement;
 
   let video: Video | null = null;
+  let otioTimeline: OtioTimeline | null = null;
   /** Text as loaded, so "changed" means edited by the user, not re-sent. */
   let storedTexts = new Map<number, string>();
 
@@ -237,6 +257,7 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
       video = await getVideo(videoId);
       renderVideoDetails(video);
       await loadTimeline();
+      await loadOtioTimeline();
       await loadPlan();
       await loadCaptions();
     } catch (err) {
@@ -463,6 +484,171 @@ export async function renderEditor(params: Record<string, string>): Promise<HTML
         '<div class="text-muted">Waveform unavailable.</div>';
     }
   }
+
+  /** Rational time → seconds, the unit the editor inputs use. */
+  function rtSeconds(time: { value: number; rate: number }): number {
+    return time.value / time.rate;
+  }
+
+  async function loadOtioTimeline(): Promise<void> {
+    try {
+      otioTimeline = await getVideoTimeline(videoId);
+      timelineSaveBtn.disabled = false;
+      timelineSaveStatus.textContent = '';
+      delete timelineSaveStatus.dataset.state;
+      renderOtioTimeline();
+    } catch (err) {
+      otioTimeline = null;
+      timelineSaveBtn.disabled = true;
+      if ((err as { status?: number }).status === 404) {
+        otioTimelineEl.innerHTML =
+          '<div class="text-muted">Timeline is not ready yet.</div>';
+        return;
+      }
+      otioTimelineEl.innerHTML = `<div style="color:var(--color-danger);">Failed to load timeline: ${escapeHtml((err as Error).message)}</div>`;
+    }
+  }
+
+  function renderOtioTimeline(): void {
+    if (otioTimeline === null) return;
+    const total = Math.max(rtSeconds(otioTimeline.duration), 0.1);
+    const videoTrackIndex = otioTimeline.tracks.findIndex((track) => track.kind === 'Video');
+    const videoTrack = otioTimeline.tracks[videoTrackIndex];
+
+    otioTimelineEl.innerHTML = `
+      <div class="otio-ruler">
+        <span>${formatCaptionTime(0)}</span>
+        <span>${formatCaptionTime(Math.round(total * 1000))}</span>
+      </div>
+      ${otioTimeline.tracks
+        .map((track) => {
+          const kindClass = track.kind.toLowerCase();
+          return `
+            <div class="otio-track" data-track-kind="${track.kind}">
+              <div class="otio-track-label">${track.kind}</div>
+              <div class="otio-track-lane">
+                ${track.children
+                  .map((clip) => {
+                    const start = rtSeconds(clip.source_range.start_time);
+                    const duration = rtSeconds(clip.source_range.duration);
+                    return `<div class="otio-clip otio-clip-${kindClass}"
+                      title="${escapeHtml(clip.name)} · ${duration.toFixed(1)}s"
+                      style="left:${((start / total) * 100).toFixed(3)}%; width:${Math.max(1, (duration / total) * 100).toFixed(3)}%">
+                      ${escapeHtml(clip.name)} · ${duration.toFixed(1)}s
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+      ${
+        videoTrack === undefined
+          ? ''
+          : `<div class="otio-edit-list mt-2">
+              <div class="form-label">Video clip timing (seconds)</div>
+              ${videoTrack.children
+                .map((clip, index) => {
+                  const start = rtSeconds(clip.source_range.start_time);
+                  const duration = rtSeconds(clip.source_range.duration);
+                  return `
+                    <div class="otio-edit-row">
+                      <span>${escapeHtml(clip.name)}</span>
+                      <label>Start
+                        <input class="form-input" type="number" min="0" step="0.1"
+                          value="${start.toFixed(1)}" data-otio-start="${index}" />
+                      </label>
+                      <label>Duration
+                        <input class="form-input" type="number" min="0.1" step="0.1"
+                          value="${duration.toFixed(1)}" data-otio-duration="${index}" />
+                      </label>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    `;
+
+    otioTimelineEl
+      .querySelectorAll<HTMLInputElement>('[data-otio-start], [data-otio-duration]')
+      .forEach((input) => {
+        input.addEventListener('change', () => {
+          if (otioTimeline === null || videoTrack === undefined) return;
+          const clipIndex = Number(input.dataset.otioStart ?? input.dataset.otioDuration);
+          const clip = videoTrack.children[clipIndex];
+          if (clip === undefined) return;
+          const rate = otioTimeline.duration.rate;
+          const value = Number(input.value);
+          if (!Number.isFinite(value)) return;
+          if (input.dataset.otioStart !== undefined) {
+            clip.source_range.start_time = { value: Math.max(0, value) * rate, rate };
+          } else {
+            clip.source_range.duration = { value: Math.max(0.1, value) * rate, rate };
+          }
+          timelineSaveStatus.textContent = 'Unsaved changes.';
+          delete timelineSaveStatus.dataset.state;
+          renderOtioTimeline();
+        });
+      });
+  }
+
+  /**
+   * Rebuild the video track contiguously (the API's contract) and persist it.
+   * Audio/subtitle tracks keep their media; render trims the narration to the
+   * new video duration.
+   */
+  function normaliseTimeline(timeline: OtioTimeline): OtioTimeline {
+    const rate = timeline.duration.rate;
+    const videoTrackIndex = timeline.tracks.findIndex((track) => track.kind === 'Video');
+    const videoTrack = timeline.tracks[videoTrackIndex];
+    if (videoTrack === undefined) return timeline;
+    const ordered = [...videoTrack.children].sort(
+      (a, b) => rtSeconds(a.source_range.start_time) - rtSeconds(b.source_range.start_time),
+    );
+    let cursor = 0;
+    const children = ordered.map((clip) => {
+      const duration = Math.max(0.1, rtSeconds(clip.source_range.duration));
+      const next = {
+        ...clip,
+        source_range: {
+          start_time: { value: cursor * rate, rate },
+          duration: { value: duration * rate, rate },
+        },
+      };
+      cursor += duration;
+      return next;
+    });
+    return {
+      ...timeline,
+      duration: { value: cursor * rate, rate },
+      tracks: timeline.tracks.map((track, index) =>
+        index === videoTrackIndex ? { ...track, children } : track,
+      ),
+    };
+  }
+
+  timelineSaveBtn.addEventListener('click', async () => {
+    if (otioTimeline === null) return;
+    const next = normaliseTimeline(otioTimeline);
+    timelineSaveBtn.disabled = true;
+    timelineSaveStatus.textContent = 'Saving timeline…';
+    delete timelineSaveStatus.dataset.state;
+    try {
+      await saveVideoTimeline(videoId, next);
+      otioTimeline = next;
+      renderOtioTimeline();
+      timelineSaveStatus.textContent =
+        'Timeline saved. Render to apply the edit to the MP4.';
+      delete timelineSaveStatus.dataset.state;
+    } catch (err) {
+      timelineSaveStatus.textContent = (err as Error).message;
+      timelineSaveStatus.dataset.state = 'error';
+    } finally {
+      timelineSaveBtn.disabled = false;
+    }
+  });
 
   let captionTemplates: CaptionTemplate[] = [];
 

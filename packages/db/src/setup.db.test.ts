@@ -70,7 +70,7 @@ describe('prepareDatabase (Postgres)', () => {
     // Every journal entry, not just "some": a hand-applied migration that is
     // missing from the journal leaves a fresh clone short a column while the
     // table count still looks right.
-    expect(result.migrationsApplied).toBe(5);
+    expect(result.migrationsApplied).toBe(6);
     expect(result.seeded.templates).toBe(BUILTIN_CAPTION_TEMPLATES.length);
     expect(result.seeded.workspace).toBe(true);
 
@@ -84,21 +84,29 @@ describe('prepareDatabase (Postgres)', () => {
       expect(templates.length).toBe(BUILTIN_CAPTION_TEMPLATES.length);
 
       // Columns added by 0004/0005 must exist on a fresh database. Counting
-      // tables alone missed exactly this: 0005 was applied by hand and never
-      // journalled, so a cold clone had no `video.redraw`/`video.revocal`.
+      // tables alone missed exactly this: a migration applied by hand and never
+      // journalled leaves a cold clone short a column.
       const columns = await db.execute<{ table_name: string; column_name: string }>(sql`
         select table_name, column_name
         from information_schema.columns
         where table_schema = 'public'
           and (
-            (table_name = 'video' and column_name in ('redraw', 'revocal'))
+            (table_name = 'video' and column_name in ('redraw', 'revocal', 'timeline'))
+            or (table_name = 'scene' and column_name = 'video_asset_id')
             or (table_name = 'user' and column_name = 'created_at')
             or (table_name = 'api_key' and column_name = 'user_id')
           )
       `);
       expect(
         columns.rows.map((row) => `${row.table_name}.${row.column_name}`).sort(),
-      ).toEqual(['api_key.user_id', 'user.created_at', 'video.redraw', 'video.revocal']);
+      ).toEqual([
+        'api_key.user_id',
+        'scene.video_asset_id',
+        'user.created_at',
+        'video.redraw',
+        'video.revocal',
+        'video.timeline',
+      ]);
     } finally {
       await pool.end();
     }

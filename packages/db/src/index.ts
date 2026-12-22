@@ -58,6 +58,7 @@ export {
   beginRender,
   beginRetry,
   beginRevocal,
+  beginTimeline,
   findVideo,
   insertVideo,
   listVideoScenes,

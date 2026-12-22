@@ -27,6 +27,7 @@ function testApp(overrides: Record<string, unknown> = {}) {
     queueRedraw: vi.fn() as never,
     queueRevocal: vi.fn() as never,
     queueRecaption: vi.fn() as never,
+      queueTimeline: vi.fn() as never,
     createApiKey: vi.fn() as never,
     listApiKeys: vi.fn(async () => []),
     revokeApiKey: vi.fn(async () => null),

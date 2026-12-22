@@ -681,3 +681,50 @@ export async function beginRecaption(
   if (nextRow === undefined) throw new Error('recaption transition returned no row');
   return { kind: 'queued', video: videoRowSchema.parse(nextRow) };
 }
+
+export interface BeginTimelineInput {
+  readonly workspaceId: string;
+  readonly videoId: string;
+  readonly timeline: Record<string, unknown>;
+}
+
+export type BeginTimelineResult =
+  /** Timeline stored successfully. */
+  | { readonly kind: 'queued'; readonly video: VideoRow }
+  | { readonly kind: 'not_found' }
+  /** Only a completed video can have its timeline updated. */
+  | { readonly kind: 'conflict'; readonly status: VideoStatus };
+
+/**
+ * Save an OTIO timeline on a completed video.
+ *
+ * Only `completed` videos can have their timeline updated. This is used by the
+ * editor to save timeline edits (clip reordering, timing changes, etc.).
+ * Must run inside the transaction that the caller manages.
+ */
+export async function beginTimeline(
+  db: Database,
+  input: BeginTimelineInput,
+): Promise<BeginTimelineResult> {
+  const rows = await db
+    .select()
+    .from(video)
+    .where(and(eq(video.id, input.videoId), eq(video.workspace_id, input.workspaceId)))
+    .for('update');
+  const row = rows[0];
+  if (row === undefined) return { kind: 'not_found' };
+  if (row.status !== 'completed') return { kind: 'conflict', status: row.status };
+
+  const updated = await db
+    .update(video)
+    .set({
+      timeline: input.timeline,
+      updated_at: sql`now()`,
+    })
+    .where(and(eq(video.id, input.videoId), eq(video.workspace_id, input.workspaceId)))
+    .returning();
+
+  const next = updated[0];
+  if (next === undefined) throw new Error('timeline transition returned no row');
+  return { kind: 'queued', video: videoRowSchema.parse(next) };
+}

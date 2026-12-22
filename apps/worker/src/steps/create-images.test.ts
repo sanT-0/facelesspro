@@ -121,6 +121,7 @@ function request(
     editor_seen_at: null,
     created_at: NOW,
     updated_at: NOW,
+    timeline: null,
   };
 }
 
@@ -528,6 +529,29 @@ describe('createCreateImagesWork', () => {
       retryable: true,
     });
     expect(transactionCalls).toHaveLength(0);
+  });
+});
+
+describe('createCreateImagesWork — staged project (render:false)', () => {
+  it('still draws the stills and advances to create-captions', async () => {
+    const { work, processScene, calls: workCalls } = deps();
+    const { context, calls, advance, charge } = harness(
+      request({ artStyleId: STYLE_ID, script: SCRIPT, render: false }),
+    );
+
+    await work(context);
+
+    expect(processScene).toHaveBeenCalledTimes(2);
+    expect([...workCalls, ...calls]).toEqual([
+      'process',
+      'process',
+      'store',
+      'transaction',
+      'charge',
+      'advance',
+    ]);
+    expect(charge).toHaveBeenCalledTimes(1);
+    expect(advance).toHaveBeenCalledTimes(1);
   });
 });
 

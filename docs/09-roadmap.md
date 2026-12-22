@@ -529,21 +529,18 @@ Goal: staged pipeline (auto-scenes/vocal/video/captions → editor → manual re
 - [x] **Staged pipeline flag** — `POST /v1/ai-videos-v3` accepts `render: false` (default `true`). When `false`, pipeline stops after `create-captions`, video reaches `status=completed`, `step=null`, `render: true`, returns `editorUrl`.
 - [ ] **`create-videos` step** — replaces `create-images` when `VIDEO` env is set.
   - New `VideoPort` in `apps/worker/src/ports/video.ts` (mirrors `ImagePort`).
-  - Adapters: `video/luma` (Luma Dream Machine API), `video/pollinations` (Pollinations video), `video/procedural` (Ken Burns fallback).
+  - Adapters: `video/luma` (Luma Dream Machine API), `video/pollinations` (Pollinations video), `video/procedural` (Ken Burns fallback) — only the procedural adapter exists (unwired); no `create-videos` handler or step id yet.
   - Chain: `VIDEO=luma,pollinations,procedural-video` in `apps/worker/src/video/chain.ts` + `factory.ts`.
   - Output: MP4 clips per scene, stored as `kind: 'video'` assets, OTIO timeline updated.
-- [ ] **OTIO Timeline** — `packages/contracts/src/timeline.ts` with OTIO schema (`Timeline.1`), `video.timeline` JSONB column (migration).
-  - `create-videos` writes OTIO timeline to `video.timeline` (video track + audio track + subtitle track).
-  - `render` step reads OTIO timeline (fallback to scene rows for legacy).
-- [ ] **Editor Timeline Endpoints** — `GET/POST /v1/videos/:id/timeline` (docs/07 §2.4c).
+- [x] **OTIO Timeline** — `packages/contracts/src/timeline.ts` with OTIO schema (`Timeline.1`), `video.timeline` JSONB column (migration `0005_ordinary_cyclops.sql`).
+  - Still-image projects write the timeline in `create-captions` (Video stills + Audio narration + Subtitle captions); `render` reads the saved timeline for clip order/duration and falls back to scene rows when absent.
+  - Video-clip generation (`create-videos`) is still the separate unchecked item above.
+- [x] **Editor Timeline Endpoints** — `GET/POST /v1/videos/:id/timeline` (docs/07 §2.4c), validated and tested.
   - `GET` returns OTIO JSONB for editor load.
-  - `POST` validates OTIO schema, updates `video.timeline` JSONB.
-- [ ] **Remotion Editor** — `apps/web/remotion-editor/` (React + Remotion).
-  - Multi-track timeline: Video, Audio, Captions, Music.
-  - Frame-accurate preview (Remotion Player at 30/60fps).
-  - Drag trim, reorder, replace clip (prompt regenerate).
-  - Caption edit (text, timing, style).
-  - Save → `POST /v1/videos/:id/timeline`.
+  - `POST` `{timeline}` validates OTIO schema and workspace-scoped media keys, updates `video.timeline` JSONB, returns `{ok: true}`.
+- [x] **Timeline editor (served by `apps/web`)** — the studio Editor loads `GET /v1/videos/:id/timeline`, renders Video/Audio/Subtitle lanes, edits Video clip start/duration, normalises the track contiguously and saves `POST {timeline}`. `render` already consumes the saved timeline. Covered by Playwright (`editor loads the OTIO timeline, trims a clip and saves it`).
+  - The standalone React/Remotion prototype under `apps/web/remotion-editor/` remains unshipped; the served editor adds no new runtime dependency.
+  - Frame-accurate preview (Remotion Player at 30/60fps) and caption text/timing editing remain future work.
 - [ ] **Prompt Regenerate** — Right-click clip → "Regenerate" → prompt input → `create-videos` for that scene via `POST /v1/videos/:id/scenes/:idx/redraw` (extended to video).
 - [ ] **Export Render** — `POST /v1/videos/:id/render` reads OTIO timeline, composes video clips.
 - [x] **Staged Create Flag** — `render: false` in `POST /v1/ai-videos-v3` body.

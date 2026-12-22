@@ -7,6 +7,8 @@ import type {
   VideoGenerationRequest,
 } from '@facelesspro/contracts';
 
+export type { VideoGenerationRequest, GeneratedVideo } from '@facelesspro/contracts';
+
 export interface VideoFn {
   draw(request: VideoGenerationRequest): Promise<GeneratedVideo>;
 }

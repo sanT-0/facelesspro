@@ -36,6 +36,13 @@
       "when": 1795607816686,
       "tag": "0004_whole_boom_boom",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797746324508,
+      "tag": "0005_ordinary_cyclops",
+      "breakpoints": true
     }
   ]
 }

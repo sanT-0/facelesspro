@@ -1,9 +1,9 @@
 # FacelessPro
 
-[![CI](https://github.com/sanT-0/facelesspro/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/sanT-0/facelesspro/actions/workflows/ci.yml)
+[![CI](https://github.com/synthosh/facelesspro/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/synthosh/facelesspro/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen.svg)](package.json)
-[![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/sanT-0/badge.svg)](https://hub.xerj.org/contributors/sanT-0)
+[![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/synthosh/badge.svg)](https://hub.xerj.org/contributors/synthosh)
 
 AI faceless video studio — script in, illustrated narrated video out, in a style cloned from
 a reference video. Built to run on free engines, with **Tamil + English code-mixed narration**
@@ -30,7 +30,7 @@ open the local stack, plus the URL table and how to mint the first API key.
 Requires Docker with Compose. Nothing else — no host Node, Python or ffmpeg:
 
 ```bash
-git clone https://github.com/sanT-0/facelesspro.git
+git clone https://github.com/synthosh/facelesspro.git
 cd facelesspro
 cp .env.example .env
 

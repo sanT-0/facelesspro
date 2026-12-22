@@ -159,6 +159,8 @@ export const video = pgTable(
     editor_seen_at: timestamptz('editor_seen_at'),
     created_at: createdAt(),
     updated_at: updatedAt(),
+    /** OTIO timeline for editorial edits (create-videos step). */
+    timeline: jsonb('timeline').$type<Record<string, unknown> | null>(),
   },
   (table) => [
     index('video_workspace_status_idx').on(table.workspace_id, table.status),

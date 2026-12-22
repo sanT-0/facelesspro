@@ -19,8 +19,13 @@ import {
   createFakeTextVideoRequestSchema,
   createQuizVideoRequestSchema,
   createRobloxVideoRequestSchema,
+  msToRationalTime,
   narrationRowSchema,
+  otioTimelineSchema,
   videoRowSchema,
+  type OtioClip,
+  type OtioTimeline,
+  type OtioTrack,
   type VideoKind,
 } from '@facelesspro/contracts';
 import type {
@@ -49,6 +54,7 @@ import {
   captionTrack,
   findCaptionTemplate,
   narration as narrationTable,
+  scene as sceneTable,
   video as videoTable,
 } from '@facelesspro/db';
 import type { Database } from '@facelesspro/db';
@@ -59,7 +65,7 @@ import type {
   StepDeps,
   StepHandler,
 } from '@facelesspro/queue';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { writeFile } from 'node:fs/promises';
 
 import {
@@ -110,9 +116,27 @@ export type PersistCaptions = (
 ) => Promise<void>;
 export type CompleteProject = (tx: CommitTx, videoId: string) => Promise<void>;
 
+export interface TimelineSourceScene {
+  readonly idx: number;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly imageKey: string;
+}
+
+export interface TimelineSources {
+  readonly scenes: readonly TimelineSourceScene[];
+  readonly narrationKey: string;
+}
+
+export type LoadTimelineSources = (
+  db: Database,
+  input: { readonly videoId: string; readonly narrationAssetId: string },
+) => Promise<TimelineSources | null>;
+
 export interface CreateCaptionsWorkDeps {
   readonly findTemplate?: FindCaptionTemplate;
   readonly loadNarration?: LoadNarration;
+  readonly loadTimelineSources?: LoadTimelineSources;
   readonly storeCaptionArtifacts?: StoreCaptionArtifacts;
   readonly persistCaptions?: PersistCaptions;
   readonly completeProject?: CompleteProject;
@@ -125,6 +149,7 @@ export interface CreateCaptionsHandlerDeps extends StepDeps, CreateCaptionsWorkD
 export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): StepBody {
   const lookupTemplate = deps.findTemplate ?? findCaptionTemplate;
   const load = deps.loadNarration ?? loadNarration;
+  const loadTimeline = deps.loadTimelineSources ?? loadTimelineSources;
   const store = deps.storeCaptionArtifacts ?? storeCaptionArtifacts;
   const persist = deps.persistCaptions ?? persistCaptions;
   const complete = deps.completeProject ?? completeProject;
@@ -325,6 +350,16 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
       costUnits: 1,
     });
 
+    const timeline = buildCaptionTimeline({
+      workspaceId: row.data.workspace_id,
+      videoId: ctx.videoId,
+      durationMs: parsedNarration.data.duration_ms,
+      sources: await loadTimeline(ctx.db, {
+        videoId: ctx.videoId,
+        narrationAssetId: parsedNarration.data.asset_id,
+      }),
+    });
+
     await ctx.transaction(async (tx) => {
       await persist(tx, {
         workspaceId: row.data.workspace_id,
@@ -335,12 +370,19 @@ export function createCreateCaptionsWork(deps: CreateCaptionsWorkDeps = {}): Ste
       });
       await tx.charge({ action: 'subtitles', units: 1, unitCost });
 
-      // Persist the defaulted render field so the render step can find it.
+      // Persist the defaulted render field and the editable OTIO timeline.
+      const patch: Record<string, unknown> = {};
       if (render !== undefined) {
         const updatedBody = { ...row.data.request.body, render };
+        patch.request = { kind: row.data.kind, body: updatedBody };
+      }
+      if (timeline !== null) {
+        patch.timeline = timeline;
+      }
+      if (Object.keys(patch).length > 0) {
         await tx.db
           .update(videoTable)
-          .set({ request: { kind: row.data.kind, body: updatedBody } })
+          .set(patch)
           .where(eq(videoTable.id, ctx.videoId));
       }
 
@@ -361,6 +403,103 @@ export function createCreateCaptionsHandler(
   return async (job) => {
     await withStep(deps, job.videoId, 'create-captions', work);
   };
+}
+
+/** Read the stills and narration keys needed to compose the editor timeline. */
+export async function loadTimelineSources(
+  db: Database,
+  input: { readonly videoId: string; readonly narrationAssetId: string },
+): Promise<TimelineSources | null> {
+  const sceneRows = await db
+    .select()
+    .from(sceneTable)
+    .where(eq(sceneTable.video_id, input.videoId))
+    .orderBy(asc(sceneTable.idx));
+  if (sceneRows.length === 0) return null;
+  const imageIds = sceneRows.map((row) => row.image_asset_id);
+  if (imageIds.some((id) => id === null || id === undefined)) return null;
+  const ids = [...new Set([...(imageIds as string[]), input.narrationAssetId])];
+  const assets = await db.select().from(asset).where(inArray(asset.id, ids));
+  const keyById = new Map(assets.map((row) => [row.id, row.key]));
+  const narrationKey = keyById.get(input.narrationAssetId);
+  if (narrationKey === undefined) {
+    throw new StepFailure('internal', 'create-captions could not resolve the narration asset key');
+  }
+  const scenes: TimelineSourceScene[] = [];
+  for (const row of sceneRows) {
+    const imageKey = row.image_asset_id === null ? undefined : keyById.get(row.image_asset_id);
+    if (imageKey === undefined) {
+      return null;
+    }
+    scenes.push({
+      idx: row.idx,
+      startMs: row.start_ms,
+      endMs: row.end_ms,
+      imageKey,
+    });
+  }
+  return { scenes, narrationKey };
+}
+
+function buildCaptionTimeline(input: {
+  readonly workspaceId: string;
+  readonly videoId: string;
+  readonly durationMs: number;
+  readonly sources: TimelineSources | null;
+}): OtioTimeline | null {
+  if (input.sources === null) return null;
+  const rate = 30;
+  const seconds = (ms: number): number => ms / 1000;
+  const rt = (ms: number) => ({ value: seconds(ms) * rate, rate });
+  const range = (startMs: number, endMs: number) => ({
+    start_time: rt(startMs),
+    duration: rt(endMs - startMs),
+  });
+
+  const videoChildren: OtioClip[] = input.sources.scenes.map((scene) => ({
+    name: `scene_${String(scene.idx + 1).padStart(4, '0')}`,
+    source_range: range(scene.startMs, scene.endMs),
+    media_reference: { external_url: scene.imageKey },
+    metadata: { sceneIdx: scene.idx },
+  }));
+  const tracks: OtioTrack[] = [
+    { name: 'Video', kind: 'Video', children: videoChildren },
+    {
+      name: 'Audio',
+      kind: 'Audio',
+      children: [
+        {
+          name: 'Narration',
+          source_range: range(0, input.durationMs),
+          media_reference: { external_url: input.sources.narrationKey },
+        },
+      ],
+    },
+    {
+      name: 'Subtitles',
+      kind: 'Subtitle',
+      children: [
+        {
+          name: 'Captions',
+          source_range: range(0, input.durationMs),
+          media_reference: { external_url: captionKey(input.workspaceId, input.videoId, 'json') },
+        },
+      ],
+    },
+  ];
+  const parsed = otioTimelineSchema.safeParse({
+    OTIO_SCHEMA: 'Timeline.1',
+    name: `FacelessPro_${input.videoId}`,
+    global_start_time: msToRationalTime(0, rate),
+    duration: rt(input.durationMs),
+    tracks,
+  });
+  if (!parsed.success) {
+    throw new StepFailure('internal', 'create-captions built an invalid OTIO timeline', {
+      cause: parsed.error,
+    });
+  }
+  return parsed.data;
 }
 
 export async function loadNarration(

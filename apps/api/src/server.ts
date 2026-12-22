@@ -71,6 +71,7 @@ import {
   createQueueRender,
   createQueueRetry,
   createQueueRevocal,
+  createQueueTimeline,
 } from './video-queues';
 
 loadEnv();
@@ -306,6 +307,7 @@ async function main(): Promise<void> {
     queueRedraw: createQueueRedraw(pool, producer),
     queueRevocal: createQueueRevocal(pool, producer),
     queueRecaption: createQueueRecaption(pool, producer),
+    queueTimeline: createQueueTimeline(pool, producer),
     authenticateApiKey: (token) => authenticateApiKey(db, token),
     rateLimit: createRateLimiter(rateLimitOptionsFromEnv(process.env)),
     createApiKey: (input) => createApiKey(db, input),

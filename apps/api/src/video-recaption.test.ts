@@ -59,7 +59,8 @@ function row(overrides: Partial<VideoRow> = {}): VideoRow {
 }
 
 function appWith(
-  queueRecaption: (input: QueueRecaptionInput) => Promise<QueueRecaptionResult>,
+  _queueRecaption: (input: QueueRecaptionInput) => Promise<QueueRecaptionResult>,
+  readVideo: (workspaceId: string, id: string) => Promise<VideoRow | null> = async () => null,
 ) {
   return testClient(
     createApp({
@@ -82,7 +83,7 @@ function appWith(
       listBalanceLogs: async () => [],
       topUpBalance: async () => ({ balance: 0, entry: { id: '', kind: 'topup', amountCents: 0, meta: null, createdAt: '' } }),
 
-      readVideo: async () => null,
+      readVideo,
       readVideoScenes: async () => [],
       readVideoVoicePlan: async () => null,
       readVideoCaptions: async () => null,
@@ -93,7 +94,8 @@ function appWith(
       queueCancel: async () => ({ kind: 'not_found' }),
       queueRedraw: async () => ({ kind: 'not_found' }),
       queueRevocal: async () => ({ kind: 'not_found' }),
-      queueRecaption,
+      queueRecaption: _queueRecaption,
+      queueTimeline: async () => ({ kind: 'not_found' }),
       ...testAuth(WORKSPACE_ID),
       createApiKey: async () => {
         throw new Error('api keys are not used in this suite');
@@ -292,8 +294,12 @@ describe('POST /v1/videos/:id/captions', () => {
   });
 
   it('answers 409 when the video has no captions', async () => {
+    const completedVideo = row({ status: 'completed' });
     const response = await recaption(
-      appWith(async () => ({ kind: 'no_captions' })),
+      appWith(
+        async () => ({ kind: 'no_captions' }),
+        async () => completedVideo,
+      ),
       { spec: { emoji: true } },
     );
 
@@ -308,8 +314,12 @@ describe('POST /v1/videos/:id/captions', () => {
     ['rendering', 'rendering'],
     ['failed', 'failed'],
   ] as const)('refuses to restyle a %s video', async (status, reported) => {
+    const video = row({ status });
     const response = await recaption(
-      appWith(async () => ({ kind: 'conflict', status })),
+      appWith(
+        async () => ({ kind: 'conflict', status }),
+        async () => video,
+      ),
       { templateId: 7 },
     );
 

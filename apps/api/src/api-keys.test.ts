@@ -71,6 +71,7 @@ function appWith(overrides: {
     queueRedraw: async () => ({ kind: 'not_found' as const }),
     queueRevocal: async () => ({ kind: 'not_found' as const }),
     queueRecaption: async () => ({ kind: 'not_found' as const }),
+      queueTimeline: async () => ({ kind: 'not_found' as const }),
     authenticateApiKey:
       overrides.authenticateApiKey ??
       (async (token) => (token === TOKEN ? row() : null)),

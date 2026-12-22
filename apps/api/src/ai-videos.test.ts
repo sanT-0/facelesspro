@@ -69,6 +69,7 @@ function appWith(submitVideo: SubmitVideo = async (input) => storedRow(input)) {
       queueRedraw: async () => ({ kind: 'not_found' as const }),
       queueRevocal: async () => ({ kind: 'not_found' as const }),
       queueRecaption: async () => ({ kind: 'not_found' as const }),
+      queueTimeline: async () => ({ kind: 'not_found' as const }),
       submitVideo,
       ...testAuth(WORKSPACE_ID),
       createApiKey: async () => {

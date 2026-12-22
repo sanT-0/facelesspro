@@ -275,8 +275,8 @@ worker charges TTS units for the changed scenes only; unchanged scenes are media
 - Exactly one track of `kind: "Video"` with children having `media_reference.external_url`
 - Exactly one track of `kind: "Audio"` with narration reference
 - Optional track of `kind: "Subtitle"` for captions
-- All `source_range` values must be contiguous and sum to `duration`
-- All `media_reference.external_url` must be valid storage keys under the video's workspace
+- The Video track's `source_range` values must be contiguous from zero and sum to `duration`
+- All `media_reference.external_url` must be valid storage keys under the video's workspace (`ws/<workspaceId>/…`)
 
 ### 2.5 API keys
 

@@ -33,6 +33,8 @@ export interface FakeApiOptions {
   readonly createStatus?: string;
   /** Whether the caption track exists; default true. */
   readonly captions?: boolean;
+  /** Whether the OTIO timeline exists; default true. */
+  readonly timeline?: boolean;
 }
 
 export interface FakeApi {
@@ -112,6 +114,75 @@ const PLAN = {
   adapter: 'heuristic',
   degradedFrom: [],
   totalMs: 6400,
+};
+
+const TIMELINE = {
+  OTIO_SCHEMA: 'Timeline.1',
+  name: `FacelessPro_${VIDEO_ID}`,
+  global_start_time: { value: 0, rate: 30 },
+  duration: { value: 192, rate: 30 },
+  tracks: [
+    {
+      name: 'Video',
+      kind: 'Video',
+      children: [
+        {
+          name: 'scene_0001',
+          source_range: {
+            start_time: { value: 0, rate: 30 },
+            duration: { value: 96, rate: 30 },
+          },
+          media_reference: {
+            external_url: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/frames/0001.png`,
+          },
+          metadata: { sceneIdx: 0 },
+        },
+        {
+          name: 'scene_0002',
+          source_range: {
+            start_time: { value: 96, rate: 30 },
+            duration: { value: 96, rate: 30 },
+          },
+          media_reference: {
+            external_url: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/frames/0002.png`,
+          },
+          metadata: { sceneIdx: 1 },
+        },
+      ],
+    },
+    {
+      name: 'Audio',
+      kind: 'Audio',
+      children: [
+        {
+          name: 'Narration',
+          source_range: {
+            start_time: { value: 0, rate: 30 },
+            duration: { value: 192, rate: 30 },
+          },
+          media_reference: {
+            external_url: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/audio/narration.mp3`,
+          },
+        },
+      ],
+    },
+    {
+      name: 'Subtitles',
+      kind: 'Subtitle',
+      children: [
+        {
+          name: 'Captions',
+          source_range: {
+            start_time: { value: 0, rate: 30 },
+            duration: { value: 192, rate: 30 },
+          },
+          media_reference: {
+            external_url: `ws/${WORKSPACE_ID}/videos/${VIDEO_ID}/captions.json`,
+          },
+        },
+      ],
+    },
+  ],
 };
 
 const VOICE_PLAN = {  script: 'வணக்கம் நண்பர்களே. Today fire!',
@@ -376,6 +447,22 @@ export async function installFakeApi(
 
     if (method === 'GET' && path === `/v1/videos/${VIDEO_ID}/plan`) {
       await json(route, 200, { plan: PLAN, voicePlan: VOICE_PLAN });
+      return;
+    }
+
+    if (method === 'GET' && path === `/v1/videos/${VIDEO_ID}/timeline`) {
+      if (options.timeline === false) {
+        await json(route, 404, {
+          error: { code: 'not_found', message: 'timeline not available' },
+        });
+        return;
+      }
+      await json(route, 200, TIMELINE);
+      return;
+    }
+
+    if (method === 'POST' && path === `/v1/videos/${VIDEO_ID}/timeline`) {
+      await json(route, 200, { ok: true });
       return;
     }
 

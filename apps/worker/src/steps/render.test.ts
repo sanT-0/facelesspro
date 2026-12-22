@@ -162,6 +162,7 @@ function video(overrides: Record<string, unknown> = {}): StepContext['video'] {
     editor_seen_at: null,
     created_at: NOW,
     updated_at: NOW,
+    timeline: null,
   };
 }
 
@@ -371,6 +372,95 @@ describe('createCreateRenderWork', () => {
       path: resolveStorageKey(ROOT, captionKey(WORKSPACE_ID, VIDEO_ID, 'ass')),
       fontsDir: FONTS,
     });
+  });
+
+  it('honours a saved OTIO timeline for clip order, trimmed durations and output length', async () => {
+    const renderInputs: RenderPlanInput[] = [];
+    const captured: PersistRenderInput[] = [];
+    const savedTimeline = {
+      OTIO_SCHEMA: 'Timeline.1',
+      name: 'edited',
+      global_start_time: { value: 0, rate: 30 },
+      duration: { value: 36, rate: 30 },
+      tracks: [
+        {
+          name: 'Video',
+          kind: 'Video',
+          children: [
+            {
+              name: 'scene_0002',
+              source_range: {
+                start_time: { value: 0, rate: 30 },
+                duration: { value: 27, rate: 30 },
+              },
+              media_reference: { external_url: images[1]!.key },
+              metadata: { sceneIdx: 1 },
+            },
+            {
+              name: 'scene_0001',
+              source_range: {
+                start_time: { value: 27, rate: 30 },
+                duration: { value: 9, rate: 30 },
+              },
+              media_reference: { external_url: images[0]!.key },
+              metadata: { sceneIdx: 0 },
+            },
+          ],
+        },
+        {
+          name: 'Audio',
+          kind: 'Audio',
+          children: [
+            {
+              name: 'Narration',
+              source_range: {
+                start_time: { value: 0, rate: 30 },
+                duration: { value: 36, rate: 30 },
+              },
+              media_reference: { external_url: audio.key },
+            },
+          ],
+        },
+      ],
+    };
+    const row = { ...video(), timeline: savedTimeline };
+    const { work } = deps({
+      renderVideo: async (input) => {
+        renderInputs.push(input);
+        const plan = buildRenderPlan(input);
+        return {
+          outputPath: input.outputPath,
+          width: plan.width,
+          height: plan.height,
+          fps: plan.fps,
+          durationMs: plan.durationMs,
+          totalFrames: plan.totalFrames,
+          bytes: 9_000,
+          plan,
+        };
+      },
+      persist: async (_tx, input) => {
+        captured.push(input);
+      },
+    });
+    const { context, charge } = harness(row);
+
+    await work(context);
+
+    expect(renderInputs[0]?.scenes).toEqual([
+      {
+        imagePath: resolveStorageKey(ROOT, images[1]!.key),
+        durationMs: 900,
+        motion: 'pan-left',
+      },
+      {
+        imagePath: resolveStorageKey(ROOT, images[0]!.key),
+        durationMs: 300,
+        motion: 'kenburns-in',
+      },
+    ]);
+    expect(captured[0]?.durationMs).toBe(1_200);
+    expect(charge).toHaveBeenCalledWith({ action: 'render', units: 0.02, unitCost: 10 });
   });
 
   it('persists both assets, the render row, video_url and the duration in the one commit', async () => {

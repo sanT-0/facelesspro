@@ -47,6 +47,7 @@ import {
   redrawSceneRequestSchema,
   renderRequestSchema,
   revocalNarrationRequestSchema,
+  saveTimelineRequestSchema,
   scenePlanSchema,
   updateCaptionsRequestSchema,
   videoPlanResponseSchema,
@@ -57,6 +58,7 @@ import type {
   CaptionSpec,
   CaptionTrackRow,
   NarrationPlan,
+  OtioTimeline,
   RenderOptions,
   SceneRow,
   VideoResponse,
@@ -189,6 +191,23 @@ export type QueueRecaption = (
   input: QueueRecaptionInput,
 ) => Promise<QueueRecaptionResult>;
 
+export interface QueueTimelineInput {
+  /** The authenticated workspace; the guard is scoped to it. */
+  readonly workspaceId: string;
+  readonly videoId: string;
+  /** The OTIO timeline to store. */
+  readonly timeline: OtioTimeline;
+}
+
+export type QueueTimelineResult =
+  | { readonly kind: 'queued'; readonly video: VideoRow }
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'conflict'; readonly status: VideoStatus };
+
+export type QueueTimeline = (
+  input: QueueTimelineInput,
+) => Promise<QueueTimelineResult>;
+
 export interface VideoRouteDeps extends AuthDeps, CaptionTemplateDeps {
   /** Any status inside this workspace, so the route can answer 404. */
   readonly readVideo: (
@@ -207,6 +226,8 @@ export interface VideoRouteDeps extends AuthDeps, CaptionTemplateDeps {
   readonly queueRevocal: QueueRevocal;
   /** Guarded caption-style save + enqueue in one Postgres transaction. */
   readonly queueRecaption: QueueRecaption;
+  /** Guarded timeline update in one Postgres transaction. */
+  readonly queueTimeline: QueueTimeline;
   /** Scene rows + still keys, ordered by `idx`, scoped to the workspace. */
   readonly readVideoScenes: (
     workspaceId: string,
@@ -283,6 +304,42 @@ function storedSize(body: unknown): 'landscape' | 'portrait' {
     if (size === 'portrait') return 'portrait';
   }
   return 'landscape';
+}
+
+/** Zod issue → the `field` a client can highlight, matching the other routes. */
+function issueField(issue: {
+  readonly path: readonly PropertyKey[];
+  readonly code: string;
+  readonly keys?: readonly string[];
+} | undefined): string | undefined {
+  if (issue === undefined) return undefined;
+  if (issue.path.length > 0) return issue.path.map(String).join('.');
+  if (issue.code === 'unrecognized_keys' && issue.keys !== undefined) {
+    return issue.keys[0];
+  }
+  return undefined;
+}
+
+const STORAGE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Every media reference must live under this workspace's storage prefix. */
+function firstForeignReference(timeline: OtioTimeline, workspaceId: string): string | null {
+  const prefix = `ws/${workspaceId}/`;
+  for (const [trackIndex, track] of timeline.tracks.entries()) {
+    for (const [childIndex, child] of track.children.entries()) {
+      const url = child.media_reference.external_url;
+      const valid =
+        url.startsWith(prefix) &&
+        url
+          .slice(prefix.length)
+          .split('/')
+          .every((segment) => STORAGE_SEGMENT.test(segment));
+      if (!valid) {
+        return `timeline.tracks.${trackIndex}.children.${childIndex}.media_reference.external_url`;
+      }
+    }
+  }
+  return null;
 }
 
 export function createVideoRoutes(deps: VideoRouteDeps): Hono<WorkspaceEnv> {
@@ -790,6 +847,86 @@ export function createVideoRoutes(deps: VideoRouteDeps): Hono<WorkspaceEnv> {
         if (!mapped.ok) return c.json(apiError('internal', mapped.message), 500);
         return c.json(mapped.body, 202);
       }
+    }
+  });
+
+  /**
+   * GET /:id/timeline — returns the stored OTIO timeline for editorial editing.
+   * The timeline is written by the `create-videos` step and read by the editor.
+   */
+  app.get('/:id/timeline', async (c) => {
+    const id = c.req.param('id');
+    if (!idSchema.safeParse(id).success) {
+      return c.json(apiError('invalid_request', 'id must be a UUID', 'id'), 400);
+    }
+
+    const stored = await deps.readVideo(c.get('workspaceId'), id);
+    if (stored === null) {
+      return c.json(apiError('not_found', 'video not found'), 404);
+    }
+
+    if (stored.timeline === null || stored.timeline === undefined) {
+      return c.json(apiError('not_found', 'timeline not available'), 404);
+    }
+
+    return c.json(stored.timeline, 200);
+  });
+
+  /**
+   * POST /:id/timeline — updates the OTIO timeline (e.g., after editor edits).
+   * Only completed videos can have their timeline updated.
+   */
+  app.post('/:id/timeline', async (c) => {
+    const id = c.req.param('id');
+    if (!idSchema.safeParse(id).success) {
+      return c.json(apiError('invalid_request', 'id must be a UUID', 'id'), 400);
+    }
+
+    let payload: unknown;
+    try {
+      payload = await readRenderBody(c.req.raw);
+    } catch {
+      return c.json(apiError('invalid_request', 'request body must be JSON'), 400);
+    }
+
+    const parsed = saveTimelineRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return c.json(
+        apiError(
+          'invalid_request',
+          parsed.error.issues[0]?.message ?? 'invalid timeline',
+          issueField(parsed.error.issues[0]),
+        ),
+        400,
+      );
+    }
+
+    const workspaceId = c.get('workspaceId');
+    const badReference = firstForeignReference(parsed.data.timeline, workspaceId);
+    if (badReference !== null) {
+      return c.json(
+        apiError(
+          'invalid_request',
+          'media_reference.external_url must be a storage key in this workspace',
+          badReference,
+        ),
+        400,
+      );
+    }
+
+    const result = await deps.queueTimeline({
+      workspaceId,
+      videoId: id,
+      timeline: parsed.data.timeline,
+    });
+
+    switch (result.kind) {
+      case 'not_found':
+        return c.json(apiError('not_found', 'video not found'), 404);
+      case 'conflict':
+        return c.json(apiError('conflict', `video is ${result.status}`), 409);
+      case 'queued':
+        return c.json({ ok: true }, 200);
     }
   });
 

@@ -40,6 +40,7 @@ function appWith(probes: { db: () => Promise<void>; queue: () => Promise<void> }
     queueRedraw: async () => ({ kind: 'not_found' as const }),
     queueRevocal: async () => ({ kind: 'not_found' as const }),
     queueRecaption: async () => ({ kind: 'not_found' as const }),
+      queueTimeline: async () => ({ kind: 'not_found' as const }),
     ...testAuth(WORKSPACE_ID),
     createApiKey: async () => {
       throw new Error('api keys are not used in this suite');

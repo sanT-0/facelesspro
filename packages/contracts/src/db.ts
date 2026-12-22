@@ -245,6 +245,8 @@ export const videoRowSchema = z.strictObject({
   editor_seen_at: isoDateTimeSchema.nullish(),
   created_at: isoDateTimeSchema,
   updated_at: isoDateTimeSchema,
+  /** OTIO timeline for editorial edits (create-videos step). */
+  timeline: jsonb.nullish(),
 });
 export type VideoRow = z.infer<typeof videoRowSchema>;
 
